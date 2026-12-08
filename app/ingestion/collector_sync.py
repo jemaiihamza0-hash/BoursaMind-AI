@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from app.config import STORAGE_ROOT, VECTOR_ROOT
 from app.ingestion.document_pipeline import extract_document_pages
 from app.ingestion.ingestion_catalog import IngestionCatalog
 from app.rag_backend.rag import split_page
+from app.vector_store import open_persistent_client, store_lock
 
 MODEL = "qwen3-embedding:0.6b"
 
@@ -36,26 +38,74 @@ def embed_texts(http, texts, base="http://127.0.0.1:11434"):
     return vectors
 
 
+# Every Collector content lives in one vector collection; `content` metadata ties each
+# chunk to its immutable content key (the former per-document collection name).
+CORPUS = "collector-corpus"
+# Bump when extraction changes, so deterministic quarantines are retried once.
+PIPELINE = "m03-1"
+DETERMINISTIC = {"extraction_failed", "extraction_incomplete", "insufficient_text",
+                 "ocr_timeout", "ocr_failed"}
+# A PDF is published when at least this share of its pages carries text; the
+# rest must be genuinely blank after native extraction and OCR.
+MIN_TEXT_PAGES = 0.5
+OCR_WORKERS = max(1, min(8, int(os.getenv("BOURSAMIND_OCR_WORKERS", "0")) or (os.cpu_count() or 2) // 2))
+BANKS = re.compile(r"(?<![a-z])(biat|bna|bh|stb|atb|ubci|uib|amen|attijari|btl|bte|btk|wifak|zitouna"
+                   r"|baraka|qnb|citibank|bank|banque)(?![a-z])")
+FINANCIAL = re.compile(r"etats?[-_ %20]*financiers|(?<![a-z])(efd|efc|efi|efs)(?![a-z])|rapport[-_ %20]*annuel"
+                       r"|rapport[-_ %20]*de[-_ %20]*gestion|annual|bilan|financial|indicateurs")
+
+
 class Quarantine(ValueError):
-    pass
+    """args: (reason, optional detail). The reason becomes the published status."""
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def extract(kind, raw):
-    if kind == "pdf":
-        with TemporaryDirectory() as directory:
-            from app.ingestion.document_pipeline import TESSDATA
-            from app.rag_backend.financial_ocr import LocalOCR
+def priority(meta):
+    """Financial and banking reports first; the sort is stable for resumption."""
+    if meta is None:
+        return 2
+    text = ((meta.get("url") or "") + " " + (meta.get("title") or "")).lower()
+    financial, bank = bool(FINANCIAL.search(text)), bool(BANKS.search(text))
+    if financial and bank:
+        return 0
+    if financial:
+        return 1
+    return 2 if meta.get("kind") != "html" else 3
 
-            path = Path(directory) / "original.pdf"
-            path.write_bytes(raw)
-            _, pages, _ = extract_document_pages(
-                path, ocr_factory=lambda: LocalOCR(TESSDATA, Path(directory) / "ocr"))
-        if not pages or any(not page["text"].strip() for page in pages):
-            raise ValueError("incomplete_pdf")
+
+def pdf_pages(raw, ocr_cache=None, workers=1, only_pages=None):
+    """Local native/OCR extraction. OCR results persist in ocr_cache (content digest +
+    page + engine signature) so an interrupted or repeated document is not re-read."""
+    from app.ingestion.document_pipeline import TESSDATA
+    from app.rag_backend.financial_ocr import LocalOCR
+
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "original.pdf"
+        path.write_bytes(raw)
+        cache = Path(ocr_cache) if ocr_cache else Path(directory) / "ocr"
+        _, pages, _ = extract_document_pages(
+            path, ocr_factory=lambda: LocalOCR(TESSDATA, cache, single_thread=workers > 1),
+            workers=workers, ocr_empty_native=True, only_pages=only_pages)
+    for page in pages:
+        # Cache hits must not change the content key of an otherwise identical extraction.
+        page["ocr_cache_hit"] = False
+    return pages
+
+
+def require_text_pages(pages):
+    blank = [page.get("page") for page in pages if not page["text"].strip()]
+    if not pages or len(blank) > len(pages) * (1 - MIN_TEXT_PAGES):
+        raise Quarantine("extraction_incomplete", {"pages": len(pages), "blank_pages": blank[:50]})
+    return blank
+
+
+def extract(kind, raw, ocr_cache=None, workers=1):
+    if kind == "pdf":
+        pages = pdf_pages(raw, ocr_cache, workers)
+        require_text_pages(pages)
         return pages
     text = raw.decode("utf-8-sig")
     if kind == "html":
@@ -79,9 +129,14 @@ def extract(kind, raw):
 
 
 class CollectorSync:
-    def __init__(self, catalog, vectors, collector, http, config, embed):
+    def __init__(self, catalog, vectors, collector, http, config, embed, ocr_cache=None, ocr_workers=1,
+                 lock=nullcontext, reopen=None):
         self.catalog, self.vectors, self.collector = catalog, vectors, collector
         self.http, self.config, self.embed = http, config, embed
+        self.ocr_cache, self.ocr_workers = ocr_cache, ocr_workers
+        # lock(): inter-process store lock; reopen(): fresh client for readers (see vector_store).
+        self.lock, self.reopen = lock, reopen
+        self._corpus = None
         self.scope = digest(collector.encode())
         self.metrics = {"downloaded": 0, "cleaned": 0, "indexed": 0,
                         "embedded": 0, "retries": 0}
@@ -124,6 +179,11 @@ class CollectorSync:
                 FROM collector_documents WHERE status='published'""")
             db.execute("""CREATE TABLE IF NOT EXISTS collector_sync_status (
                 scope TEXT PRIMARY KEY, last_success TEXT, last_error TEXT)""")
+            # Last processing attempt per document version: pipeline, outcome and evidence.
+            db.execute("""CREATE TABLE IF NOT EXISTS collector_attempts (
+                scope TEXT, document TEXT, version TEXT, pipeline TEXT NOT NULL,
+                status TEXT NOT NULL, detail TEXT, seconds REAL, at TEXT NOT NULL,
+                PRIMARY KEY(scope, document))""")
 
     def status(self):
         self.initialize()
@@ -266,8 +326,10 @@ class CollectorSync:
                 and re.fullmatch("[0-9a-f]{64}", metadata.get("sha256") or ""))
 
     def extracted_pages(self, meta, path, raw):
+        """Collector Pro's own extraction, preferred over any local work. For a PDF whose
+        Collector text leaves some pages empty, only those pages are extracted locally."""
         expected = meta.get("extracted_text_sha256")
-        if meta.get("extraction_status") != "done" or meta["kind"] not in {"pdf", "txt", "html"}:
+        if meta.get("extraction_status") != "done" or meta["kind"] not in {"pdf", "txt", "html", "xlsx"}:
             return None
         with self.http.stream("GET", self.collector + path + "/text",
                               params={"version_id": meta["version_id"]}) as response:
@@ -286,21 +348,35 @@ class CollectorSync:
             pages = data["pages"]
             if (data["document_id"] != meta["id"] or data["version_id"] != meta["version_id"]
                     or data["status"] != "done" or not pages
-                    or any(not page["text"].strip() for page in pages)
-                    or data["text"] != "\n\n".join(page["text"] for page in pages)):
+                    or data["text"] != "\n\n".join(page["text"] for page in pages)
+                    or all(not page["text"].strip() for page in pages)):
                 return None
+            numbers = [page.get("page") for page in pages]
             if meta["kind"] == "pdf":
                 import pymupdf
                 with pymupdf.open(stream=raw, filetype="pdf") as pdf:
-                    if [page["page"] for page in pages] != list(range(1, len(pdf) + 1)):
+                    if numbers != list(range(1, len(pdf) + 1)):
                         return None
-            elif any(page.get("page") is not None for page in pages):
+            elif meta["kind"] == "xlsx":
+                # Workbooks may be split per sheet; numbering must still be exact.
+                if any(number is not None for number in numbers) and numbers != list(range(1, len(pages) + 1)):
+                    return None
+            elif any(number is not None for number in numbers):
                 return None
-            return [{"text": page["text"], "extraction_method": "collector",
-                     **({"page": page["page"]} if page.get("page") is not None else {})}
-                    for page in pages]
         except (KeyError, TypeError, AttributeError, ValueError, RuntimeError):
             return None
+        result = [{"text": page["text"], "extraction_method": "collector",
+                   **({"page": page["page"]} if page.get("page") is not None else {})}
+                  for page in pages]
+        missing = [page["page"] for page in result if not page["text"].strip() and "page" in page]
+        if meta["kind"] == "pdf" and missing:
+            local = {page["page"]: page for page in pdf_pages(raw, self.ocr_cache, self.ocr_workers, set(missing))}
+            result = [local.get(page.get("page"), page) if not page["text"].strip() else page
+                      for page in result]
+            require_text_pages(result)
+        elif any(not page["text"].strip() for page in result):
+            result = [page for page in result if page["text"].strip()]
+        return result
 
     def stage(self, meta, path):
         self.progress("download_start", document=meta["id"], bytes=meta["size"])
@@ -315,47 +391,137 @@ class CollectorSync:
         if len(raw) != meta["size"] or digest(raw) != meta["sha256"]:
             raise Quarantine("original_integrity")
         self.progress("download_complete", document=meta["id"], bytes=len(raw))
+        started = time.perf_counter()
         try:
-            pages = self.extracted_pages(meta, path, raw) or extract(meta["kind"], raw)
-        except (ValueError, csv.Error) as exc:
-            raise Quarantine("extraction_failed") from exc
+            pages = (self.extracted_pages(meta, path, raw)
+                     or extract(meta["kind"], raw, self.ocr_cache, self.ocr_workers))
+        except Quarantine:
+            raise
         except subprocess.TimeoutExpired as exc:
             # A page that local OCR cannot read in time isolates this document only.
-            raise Quarantine("ocr_timeout") from exc
+            raise Quarantine("ocr_timeout", {"timeout": exc.timeout}) from exc
+        except Exception as exc:
+            # Extraction is local and deterministic: a malformed original or an OCR engine
+            # failure isolates the document instead of stopping the whole batch.
+            from app.rag_backend.financial_ocr import OCRUnavailable
+
+            reason = "ocr_failed" if isinstance(exc, OCRUnavailable) else "extraction_failed"
+            raise Quarantine(reason, {"error": type(exc).__name__, "message": str(exc)[:200]}) from exc
         records = [(page, part) for page in pages for part in split_page(page["text"])]
-        self.progress("clean_complete", document=meta["id"], pages=len(pages), chunks=len(records))
+        methods = {}
+        for page in pages:
+            methods[page["extraction_method"]] = methods.get(page["extraction_method"], 0) + 1
+        self.last_stage = {"pages": len(pages), "chunks": len(records), "methods": methods,
+                           "blank_pages": sum(not page["text"].strip() for page in pages),
+                           "extract_seconds": round(time.perf_counter() - started, 2)}
+        self.progress("clean_complete", document=meta["id"], pages=len(pages), chunks=len(records),
+                      methods=methods, seconds=self.last_stage["extract_seconds"])
         if not records or sum(len(part.strip()) for _, part in records) < 40:
-            raise Quarantine("insufficient_text")
-        # Identical content shares one immutable vector collection; document/version
+            raise Quarantine("insufficient_text", {"chunks": len(records)})
+        # Identical content shares one immutable content key; document/version
         # provenance remains in SQLite and in search results.
         name = "cp-" + digest(json.dumps([self.scope, meta["sha256"], MODEL, "3", pages]).encode())[:48]
-        collection = self.vectors.get_or_create_collection(name, configuration={"hnsw": {"space": "cosine"}})
-        # Ollama may run on CPU when the installed runtime cannot use the GPU.
+        corpus = self.corpus()
+        self.adopt_legacy(name)
+        started = time.perf_counter()
         # Keep requests below the bounded HTTP timeout; completed sub-batches are
         # content-addressed and reused after interruption.
         for start in range(0, len(records), 32):
             batch = records[start:start + 32]
-            ids = [f"{start+i}-{digest(part.encode())}" for i, (_, part) in enumerate(batch)]
+            ids = [f"{name}:{start+i}-{digest(part.encode())}" for i, (_, part) in enumerate(batch)]
             self.progress("chroma_lookup", document=meta["id"], start=start, size=len(batch))
-            existing = set(collection.get(ids=ids, include=[])["ids"])
+            existing = set(corpus.get(ids=ids, include=[])["ids"])
             missing = [(key, page, part) for key, (page, part) in zip(ids, batch) if key not in existing]
             if missing:
                 texts = [part for _, _, part in missing]
                 self.progress("embedding_start", document=meta["id"], start=start, size=len(texts))
-                collection.upsert(ids=[key for key, _, _ in missing], documents=texts,
-                                  embeddings=self.embed(texts), metadatas=[
-                    {"chunk_sha256": digest(part.encode()), "method": page["extraction_method"],
-                     **({"page": page["page"]} if "page" in page else {})}
-                    for _, page, part in missing
-                ])
+                embeddings = self.embed(texts)  # outside the lock: readers wait only for the write
+                with self.lock():
+                    corpus.upsert(ids=[key for key, _, _ in missing], documents=texts,
+                                  embeddings=embeddings, metadatas=[
+                        {"content": name, "chunk_sha256": digest(part.encode()),
+                         "method": page["extraction_method"],
+                         **({"page": page["page"]} if "page" in page else {})}
+                        for _, page, part in missing
+                    ])
                 self.progress("embedding_complete", document=meta["id"], start=start, size=len(texts))
-        if collection.count() != len(records):
+        if self.content_size(name) != len(records):
             raise RuntimeError("staging_count_mismatch")
+        self.last_stage["embed_seconds"] = round(time.perf_counter() - started, 2)
         return name
 
-    def process(self, db, ident):
+    def corpus(self):
+        if self._corpus is None:
+            self._corpus = self.vectors.get_or_create_collection(
+                CORPUS, configuration={"hnsw": {"space": "cosine"}})
+        return self._corpus
+
+    def content_size(self, name):
+        return len(self.corpus().get(where={"content": name}, include=[])["ids"])
+
+    def adopt_legacy(self, name):
+        """Move a former per-content collection into the corpus without re-embedding.
+        Returns (copied, legacy_size); a missing legacy collection is (0, None)."""
+        from chromadb.errors import NotFoundError
+
+        try:
+            legacy = self.vectors.get_collection(name)
+        except NotFoundError:
+            return 0, None
+        size = legacy.count()
+        if size == 0 or self.content_size(name) == size:
+            return 0, size
+        data = legacy.get(include=["embeddings", "documents", "metadatas"])
+        with self.lock():
+            for start in range(0, len(data["ids"]), 1000):
+                end = start + 1000
+                self.corpus().upsert(
+                    ids=[f"{name}:{key}" for key in data["ids"][start:end]],
+                    embeddings=data["embeddings"][start:end], documents=data["documents"][start:end],
+                    metadatas=[{**(chunk or {}), "content": name} for chunk in data["metadatas"][start:end]])
+        if self.content_size(name) != size:
+            raise RuntimeError("consolidation_count_mismatch")
+        return size, size
+
+    def consolidate(self, prune=False):
+        """Adopt every legacy per-content collection into the corpus; with prune, delete
+        each legacy collection only once its chunks are verified in the corpus."""
+        report = {"collections": 0, "chunks_copied": 0, "already_present": 0, "pruned": 0}
+        for collection in self.vectors.list_collections():
+            name = getattr(collection, "name", collection)
+            if not name.startswith("cp-"):
+                continue
+            copied, size = self.adopt_legacy(name)
+            report["collections"] += 1
+            report["chunks_copied"] += copied
+            report["already_present"] += size - copied if size else 0
+            if prune and self.content_size(name) == size:
+                with self.lock():
+                    self.vectors.delete_collection(name)
+                report["pruned"] += 1
+        return report
+
+    def unchanged(self, db, ident, meta, version):
+        """A document version already published (with its vectors present) or already
+        isolated for a deterministic reason by the current pipeline needs no new work."""
+        row = db.execute("""SELECT version,status,collection,metadata FROM collector_documents
+            WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()
+        if not row or row[0] != version or json.loads(row[3]).get("sha256") != meta.get("sha256"):
+            return None
+        if row[1] == "published" and row[2] and self.content_size(row[2]):
+            return row[1], row[2]
+        if row[1].startswith("quarantined:") and row[1].split(":", 1)[1] in DETERMINISTIC:
+            attempt = db.execute("""SELECT pipeline,version FROM collector_attempts
+                WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()
+            if attempt and tuple(attempt) == (PIPELINE, version):
+                return row[1], None
+        return None
+
+    def process(self, db, ident, refresh=False):
         path = "/api/documents/" + ident
         meta, version, collection = {"id": ident}, None, None
+        started, detail, skipped = time.perf_counter(), None, None
+        self.last_stage = None
         try:
             self.progress("metadata_start", document=ident)
             meta = self.get(path)
@@ -382,7 +548,11 @@ class CollectorSync:
             if old and json.loads(old[0])["sha256"] != meta["sha256"]:
                 raise RuntimeError("version_digest_changed")
             status = "withdrawn"
-            if self.rule(meta) and version:
+            if self.rule(meta) and version and not refresh:
+                skipped = self.unchanged(db, ident, meta, version)
+            if skipped:
+                status, collection = skipped
+            elif self.rule(meta) and version:
                 collection = self.stage(meta, path)
                 latest = self.get(path)
                 if (latest["version_id"] != upstream_version
@@ -400,10 +570,17 @@ class CollectorSync:
                 db.execute("DELETE FROM collector_restorations WHERE scope=? AND document=?",
                            (self.scope, ident))
         except Quarantine as exc:
-            status = "quarantined:" + str(exc)
+            status = "quarantined:" + exc.args[0]
+            detail = exc.args[1] if len(exc.args) > 1 else None
         db.execute("INSERT OR REPLACE INTO collector_documents VALUES (?,?,?,?,?,?)",
                    (self.scope, ident, version, status, collection, json.dumps(meta)))
-        self.progress("document_staged", document=ident, status=status)
+        if not skipped and status != "withdrawn":
+            evidence = {**(self.last_stage or {}), **({"quarantine": detail} if detail else {})}
+            db.execute("""INSERT OR REPLACE INTO collector_attempts
+                VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)""",
+                       (self.scope, ident, version, PIPELINE, status, json.dumps(evidence),
+                        round(time.perf_counter() - started, 2)))
+        self.progress("document_staged", document=ident, status=status, skipped=bool(skipped))
 
     def restore(self, ident, version):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
@@ -496,13 +673,15 @@ class CollectorSync:
                 inventory = [(row[0], None) for row in db.execute(
                     "SELECT document FROM collector_documents WHERE scope=? ORDER BY document",
                     (self.scope,)).fetchall()]
+            # Financial and banking reports first; stable, so the saved offset stays valid.
+            inventory.sort(key=lambda row: priority(json.loads(row[1]) if row[1] else None))
             state = db.execute("""SELECT cursor,total FROM collector_inventory_state
                 WHERE scope=?""", (self.scope,)).fetchone() if has_inventory else None
             checkpoint = db.execute("SELECT cursor FROM collector_checkpoint WHERE scope=?",
                                     (self.scope,)).fetchone()
             signature = digest(json.dumps([self.config, list(state) if state else None,
-                                           list(checkpoint) if checkpoint else None, len(inventory)],
-                                          sort_keys=True).encode())
+                                           list(checkpoint) if checkpoint else None, len(inventory),
+                                           PIPELINE], sort_keys=True).encode())
             db.execute("""CREATE TABLE IF NOT EXISTS collector_reconcile_state (
                 scope TEXT PRIMARY KEY, signature TEXT NOT NULL, offset INTEGER NOT NULL,
                 total INTEGER NOT NULL, completed INTEGER NOT NULL, updated_at TEXT NOT NULL)""")
@@ -518,7 +697,7 @@ class CollectorSync:
                 for ident, payload in batch:
                     meta = json.loads(payload) if payload else None
                     if meta is None or self.rule(meta):
-                        self.process(db, ident)
+                        self.process(db, ident, refresh=force)
                     else:
                         db.execute("INSERT OR REPLACE INTO collector_documents VALUES (?,?,?,?,?,?)",
                                    (self.scope, ident, meta.get("version_id"), "withdrawn", None, payload))
@@ -545,28 +724,46 @@ class CollectorSync:
             if not self.rule(json.loads(row[0])):
                 raise ValueError("document_outside_technical_scope")
             db.execute("BEGIN IMMEDIATE")
-            self.process(db, ident)
+            self.process(db, ident, refresh=True)
             status = db.execute("""SELECT status FROM collector_documents
                 WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()[0]
         return {"document": ident, "status": status}
 
-    def search(self, question):
+    def search(self, question, limit=5):
+        """One filtered query over the corpus, restricted to currently published content."""
+        from chromadb.errors import NotFoundError
+
         self.initialize()
-        hits = []
         with self.catalog.connect() as db:
             rows = db.execute("""SELECT collection, metadata FROM collector_documents
                 WHERE scope=? AND status='published'""", (self.scope,)).fetchall()
-            approved = [(row[0], json.loads(row[1])) for row in rows]
-            approved = [(name, meta) for name, meta in approved if self.rule(meta)]
-            if approved:
-                query = self.embed([question])
-                for name, meta in approved:
-                    result = self.vectors.get_collection(name).query(query_embeddings=query, n_results=3)
-                    for distance, text, chunk in zip(result["distances"][0], result["documents"][0],
-                                                     result["metadatas"][0]):
-                        hits.append({"distance": distance, "text": text, "source": meta["url"],
-                                     "version": meta["version_id"], "sha256": meta["sha256"], **chunk})
-        return sorted(hits, key=lambda item: item["distance"])[:5]
+        published = {}
+        for name, payload in rows:
+            meta = json.loads(payload)
+            if self.rule(meta):
+                published.setdefault(name, meta)
+        if not published:
+            return []
+        query = self.embed([question])
+        with self.lock():
+            vectors = self.reopen() if self.reopen else self.vectors
+            try:
+                corpus = vectors.get_collection(CORPUS)
+            except NotFoundError:
+                return []
+            result = corpus.query(query_embeddings=query, n_results=limit * 4,
+                                  where={"content": {"$in": sorted(published)}})
+        hits, seen = [], set()
+        for distance, text, chunk in zip(result["distances"][0], result["documents"][0],
+                                         result["metadatas"][0]):
+            meta = published[chunk["content"]]
+            if chunk["chunk_sha256"] in seen:
+                continue  # identical passages published under several documents
+            seen.add(chunk["chunk_sha256"])
+            hits.append({"distance": distance, "text": text, "source": meta["url"],
+                         "version": meta["version_id"], "sha256": meta["sha256"],
+                         "document": meta["id"], "title": meta.get("title"), **chunk})
+        return hits[:limit]
 
 
 async def answer(question, hits):
@@ -598,7 +795,9 @@ async def answer(question, hits):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["inventory", "sync", "status", "watch", "reconcile", "search", "answer", "restore"])
+    parser.add_argument("operation", choices=["inventory", "sync", "status", "watch", "reconcile", "search",
+                                              "answer", "restore", "consolidate"])
+    parser.add_argument("--prune", action="store_true", help="consolidate: delete verified legacy collections")
     parser.add_argument("--interval", type=int, default=300)
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--force", action="store_true")
@@ -624,7 +823,7 @@ def main():
         parser.error("Automatic sync requires COLLECTOR_SYNC_AUTOMATIC=1 and an interval of at least 60 seconds")
     from app.rag_backend.ollama_client import BASE
 
-    offline = reading or args.operation == "status"
+    offline = reading or args.operation in {"status", "consolidate"}
     key = "" if offline else os.getenv("COLLECTOR_READER_API_KEY")
     if not offline and not key:
         parser.error("COLLECTOR_READER_API_KEY is missing")
@@ -640,13 +839,16 @@ def main():
 
         vectors = UnavailableVectors()
     else:
-        vectors = chromadb.PersistentClient(path=str(root / "vectors"))
+        vectors = open_persistent_client(root / "vectors")
     with httpx.Client(timeout=25, trust_env=False, headers={"X-API-Key": key}) as collector, \
             httpx.Client(timeout=180, trust_env=False) as ollama:
         sync = CollectorSync(IngestionCatalog(root / "ingestion_catalog.sqlite"),
                              vectors,
                              args.collector.rstrip("/"), collector, json.loads(args.config.read_text(encoding="utf-8")),
-                             lambda texts: embed_texts(ollama, texts, BASE))
+                             lambda texts: embed_texts(ollama, texts, BASE),
+                             ocr_cache=root / "ocr_cache", ocr_workers=OCR_WORKERS,
+                             lock=lambda: store_lock(root / "vectors"),
+                             reopen=lambda: open_persistent_client(root / "vectors", fresh=True))
         if reading:
             hits = sync.search(args.question)
             result = asyncio.run(answer(args.question, hits)) if args.operation == "answer" else hits
@@ -679,6 +881,8 @@ def main():
                   else sync.reconcile(args.batch_size, args.force))
         elif args.operation == "sync":
             print(sync.sync_once())
+        elif args.operation == "consolidate":
+            print(json.dumps(sync.consolidate(prune=args.prune)))
         else:
             print(getattr(sync, args.operation)())
 

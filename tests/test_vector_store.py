@@ -18,3 +18,16 @@ def test_more_collections_than_default_windows_cache_stay_queryable(tmp_path):
     for _ in range(2):
         for collection in collections:
             assert collection.query(query_embeddings=[[1.0, 0.0]], n_results=1)["ids"][0]
+
+
+def test_store_lock_is_exclusive_and_released(tmp_path):
+    import pytest
+
+    from app.vector_store import store_lock
+
+    with store_lock(tmp_path):
+        with pytest.raises(TimeoutError):
+            with store_lock(tmp_path, timeout=0.2):
+                pass
+    with store_lock(tmp_path, timeout=0.2):
+        pass

@@ -1,4 +1,4 @@
-﻿"""Central configuration for BoursaMind AI."""
+"""Central configuration for BoursaMind AI."""
 
 import os
 from pathlib import Path

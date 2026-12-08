@@ -10,7 +10,8 @@
       "txt",
       "html",
       "json",
-      "csv"
+      "csv",
+      "xlsx"
     ],
     "max_bytes": 20971520,
     "excluded_extraction_statuses": [

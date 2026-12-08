@@ -125,7 +125,7 @@ def test_ocr_timeout_quarantines_document_without_stopping_reconcile(tmp_path, m
             return httpx.Response(200, content=raw)
         return httpx.Response(200, json=meta)
 
-    def slow_ocr(kind, data):
+    def slow_ocr(kind, data, *options):
         raise subprocess.TimeoutExpired(["tesseract"], 45)
 
     monkeypatch.setattr(collector_sync, "extract", slow_ocr)

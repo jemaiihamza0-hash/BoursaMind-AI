@@ -95,38 +95,78 @@ def classify_document(text, filename=""):
             "scope_certified": False, "classification_status": "needs_review" if ambiguous else "classified"}
 
 
-def extract_document_pages(path, *, ocr_factory=None):
-    """Single deterministic native/OCR extraction used by indexing and verification."""
+def extract_document_pages(path, *, ocr_factory=None, workers=1, ocr_empty_native=False, only_pages=None):
+    """Single deterministic native/OCR extraction used by indexing and verification.
+
+    workers > 1 recognizes OCR pages concurrently (rendering stays in this thread);
+    the output is identical to sequential extraction. ocr_empty_native also sends pages
+    without any native text to OCR: scans split into image strips escape the coverage
+    heuristic. only_pages (1-based numbers) limits extraction to those pages."""
+    from concurrent.futures import ThreadPoolExecutor
+
     path = Path(path).resolve()
     digest = file_sha256(path)
     results = []
+    pending = []
     reader = None
-    with pymupdf.open(path) as document:
+    with pymupdf.open(path) as document, ThreadPoolExecutor(max(1, workers)) as pool:
         for index, page in enumerate(document):
+            if only_pages is not None and index + 1 not in only_pages:
+                continue
             native = page.get_text("text", sort=True)
             normalized = " ".join(native.split())
             coverage = _image_coverage(page)
             candidate = _scan_candidate(coverage, len(normalized))
-            method = "native"
-            text = native
-            cache_hit = False
-            if candidate:
-                if reader is None:
-                    if ocr_factory is None:
-                        from app.rag_backend.financial_ocr import LocalOCR
-                        ocr_factory = lambda: LocalOCR(TESSDATA, OCR_CACHE)
-                    reader = ocr_factory()
-                from app.rag_backend.financial_ocr import lines_to_text
-                lines, cache_hit = reader.read(page, digest)
-                text = lines_to_text(lines)
-                method = "ocr"
-            results.append({"page": index + 1, "pdf_page_index": index, "text": text,
-                            "extraction_method": method, "ocr_cache_hit": cache_hit,
-                            "image_coverage": round(coverage, 4), "ocr_candidate": candidate})
+            row = {"page": index + 1, "pdf_page_index": index, "text": native,
+                   "extraction_method": "native", "ocr_cache_hit": False,
+                   "image_coverage": round(coverage, 4), "ocr_candidate": candidate}
+            results.append(row)
+            if not (candidate or ocr_empty_native and not normalized):
+                continue
+            if reader is None:
+                if ocr_factory is None:
+                    from app.rag_backend.financial_ocr import LocalOCR
+                    ocr_factory = lambda: LocalOCR(TESSDATA, OCR_CACHE)
+                reader = ocr_factory()
+            row["extraction_method"] = "ocr"
+            if not hasattr(reader, "recognize"):  # minimal readers expose read() only
+                lines, row["ocr_cache_hit"] = reader.read(page, digest)
+                row["text"] = _ocr_text(lines)
+                continue
+            lines = reader.cached(index + 1, digest)
+            if lines is not None:
+                row["text"], row["ocr_cache_hit"] = _ocr_text(lines), True
+                continue
+            images = reader.render(page)
+            pending.append((row, pool.submit(reader.recognize, index + 1, digest, images)))
+            # Bound rendered images held in memory.
+            if len(pending) >= 2 * max(1, workers):
+                _drain(pending, keep=max(1, workers))
+        _drain(pending, keep=0)
     if file_sha256(path) != digest:
         raise ValueError("Document changed during extraction")
     classification = classify_document("\n".join(row["text"] for row in results), path.name)
     return digest, results, classification
+
+
+def _ocr_text(lines):
+    from app.rag_backend.financial_ocr import lines_to_text
+
+    return lines_to_text(lines)
+
+
+def _drain(pending, keep):
+    """Collect the oldest OCR results until at most `keep` remain in flight.
+    The first failure (timeout, engine error) propagates after cancelling the rest."""
+    try:
+        while len(pending) > keep:
+            row, future = pending.pop(0)
+            row["text"] = _ocr_text(future.result())
+    except BaseException:
+        for _, future in pending:
+            future.cancel()
+        pending.clear()
+        raise
 
 
 def inspect_document(path):
