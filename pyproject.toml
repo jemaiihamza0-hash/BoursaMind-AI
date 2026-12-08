@@ -1,0 +1,6 @@
+[project]
+name = "boursamind-ai"
+version = "0.1.0"
+description = "Validated multilingual financial training dataset builder"
+requires-python = ">=3.10"
+

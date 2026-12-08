@@ -1,0 +1,1 @@
+"""BoursaMind-RAG starter package."""

@@ -1,0 +1,65 @@
+{
+  "name": "BoursaMind Financial Training V1",
+  "format": "JSONL / chat messages",
+  "license_note": "Verify rights for the reused BoursaMind-RAG snapshot before redistribution.",
+  "files": {
+    "train.jsonl": {
+      "sha256": "d86a6753f1320f71f458e453aab836e58464281366dd93f3182938e7a87484e2",
+      "bytes": 282055
+    },
+    "validation.jsonl": {
+      "sha256": "a9cfe248b156fabcc8643a35022e21da33c0730fd16084ee4ffd72f553990891",
+      "bytes": 94661
+    },
+    "test.jsonl": {
+      "sha256": "b556ff6651ec8ce7d34a9c331991a9942eac8d9c6193cd40cbb28d1eb95afa8d",
+      "bytes": 94308
+    }
+  },
+  "source_files": {
+    "train.jsonl": "b15dd8b87cc84ce81da3730364881cb099fe98ee182524f09c7f2cffa3ae14f5",
+    "validation.jsonl": "2ba86769962bfdf9ab23dc9a40b6538529bf25037683c757e9e8c36cc3518e93",
+    "test.jsonl": "8d67303345218701fdd1a72f30bacddba3ce58e7504890ee76db664e6fccf27a"
+  },
+  "quality_report": {
+    "version": "1.0",
+    "status": "approved",
+    "total_records": 360,
+    "source_records_reused": 180,
+    "authored_hypothetical_records": 180,
+    "counts_by_split": {
+      "test": 72,
+      "train": 216,
+      "validation": 72
+    },
+    "counts_by_language": {
+      "ar": 120,
+      "en": 120,
+      "fr": 120
+    },
+    "counts_by_category": {
+      "accounting": 30,
+      "financial_analysis": 30,
+      "professional_report": 30,
+      "ratios": 30,
+      "risk_assessment": 30,
+      "source_rag": 180,
+      "swot": 30
+    },
+    "exact_duplicates": 0,
+    "split_leakage_groups": 0,
+    "calculation_assertions_checked": 990,
+    "utf8_valid": true,
+    "eligibility_rules": [
+      "three-message chat schema",
+      "supported language",
+      "non-empty content",
+      "exact duplicate exclusion",
+      "scenario-group split isolation",
+      "finite legacy calculations",
+      "authored calculation recomputation",
+      "hypothetical or source-attributed content"
+    ],
+    "errors": []
+  }
+}

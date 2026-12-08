@@ -1,0 +1,37 @@
+{
+    "question":  "Calcule le revenu net d\u0027intÃƒÂ©rÃƒÂªts de cette banque.",
+    "language":  "fr",
+    "evidence":  [
+                     {
+                         "id":  "E1",
+                         "source":  "cas_financier_fictif",
+                         "metric":  "interest_income",
+                         "entity":  "banque_test",
+                         "period":  "2025",
+                         "scope":  "individual",
+                         "value":  890,
+                         "unit":  "TND_thousand"
+                     },
+                     {
+                         "id":  "E2",
+                         "source":  "cas_financier_fictif",
+                         "metric":  "interest_expense",
+                         "entity":  "banque_test",
+                         "period":  "2025",
+                         "scope":  "individual",
+                         "value":  375,
+                         "unit":  "TND_thousand"
+                     }
+                 ],
+    "checks":  [
+                   {
+                       "operation":  "subtract",
+                       "refs":  [
+                                    "E1",
+                                    "E2"
+                                ],
+                       "unit":  "TND_thousand",
+                       "places":  2
+                   }
+               ]
+}

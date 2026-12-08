@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "provider": {
+    "id": "collector-pro",
+    "trusted": true
+  },
+  "scope": {
+    "kinds": [
+      "pdf",
+      "txt",
+      "html",
+      "json",
+      "csv"
+    ],
+    "max_bytes": 20971520,
+    "excluded_extraction_statuses": [
+      "failed",
+      "empty",
+      "unsupported"
+    ]
+  }
+}

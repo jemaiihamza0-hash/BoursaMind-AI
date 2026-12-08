@@ -1,0 +1,47 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-*/
+*.egg-info/
+build/
+dist/
+
+# --- Environnements Python (seul .venv est officiel, jamais versionné) ---
+.venv/
+.venv*/
+venv/
+.sync4-venv*/
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# --- Données de production (sauvegardées hors dépôt, jamais versionnées) ---
+storage/
+.sync4-final-*/
+data/collector/
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+
+# --- Traces de missions, tests temporaires et restaurations ---
+.mission*/
+.sync4-*/
+.rag-sync*/
+.rag-sync*.json
+boursamind-restore-*/
+models/
+*.log
+
+# --- Éditeurs / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
