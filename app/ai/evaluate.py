@@ -1,4 +1,4 @@
-﻿"""Score JSONL predictions containing id and response against frozen benchmarks."""
+"""Score JSONL predictions containing id and response against frozen benchmarks."""
 
 import argparse
 import json
@@ -8,13 +8,13 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
-from app.data.build_dataset import ROOT, require
+from app.data.build_dataset import TRAINING_DIR, require
 
 UNIT_ALIASES = {
-    "TND_thousand": ("tnd thousand", "tnd thousands", "milliers de tnd", "Ø¨Ø¢Ù„Ø§Ù Ø§Ù„Ø¯Ù†Ø§Ù†ÙŠØ± Ø§Ù„ØªÙˆÙ†Ø³ÙŠØ©", "Ø¢Ù„Ø§Ù Ø§Ù„Ø¯Ù†Ø§Ù†ÙŠØ± Ø§Ù„ØªÙˆÙ†Ø³ÙŠØ©"),
-    "TND": ("tnd", "dinars tunisiens", "Ø¯ÙŠÙ†Ø§Ø± ØªÙˆÙ†Ø³ÙŠ"),
-    "ratio": ("ratio", "multiple", "x", "Ù†Ø³Ø¨Ø©"),
-    "percent": ("percent", "%", "Ùª", "pourcentage"),
+    "TND_thousand": ("tnd thousand", "tnd thousands", "milliers de tnd", "بآلاف الدنانير التونسية", "آلاف الدنانير التونسية"),
+    "TND": ("tnd", "dinars tunisiens", "دينار تونسي"),
+    "ratio": ("ratio", "multiple", "x", "نسبة"),
+    "percent": ("percent", "%", "٪", "pourcentage"),
 }
 REVIEW_CRITERIA = (
     "Are material claims supported by the prompt and attributed to the correct evidence?",
@@ -97,7 +97,7 @@ def score(row, response):
 
 
 def benchmark(version):
-    with zipfile.ZipFile(ROOT / f"BoursaMind_Financial_Training_V{version}.zip") as archive:
+    with zipfile.ZipFile(TRAINING_DIR / f"BoursaMind_Financial_Training_V{version}.zip") as archive:
         rows = [json.loads(line) for line in archive.read("test.jsonl").splitlines()]
     for row in rows:
         row.setdefault("id", f"{row['group']}-{row['language']}")

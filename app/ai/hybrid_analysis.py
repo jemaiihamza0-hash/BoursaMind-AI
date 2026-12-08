@@ -14,6 +14,7 @@ from app.evidence.evidence_guard import ollama_provider
 from app.rag.hybrid_retrieval import retrieve
 from app.rag.local_client import LocalFinancialClient
 from app.rag.rag_integration import financial_analysis
+from app.rag_backend import ollama_client
 
 
 def sha256(path):
@@ -59,8 +60,8 @@ def analyze(
         context_unavailable = True
 
     complete = ollama_provider(
-        model="qwen3.5:9b-q4_K_M",
-        base_url="http://127.0.0.1:11434",
+        model=ollama_client.MODEL,
+        base_url=ollama_client.BASE,
         timeout=180,
         max_tokens=4096,
     )

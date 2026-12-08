@@ -2,28 +2,17 @@
 """Safe, resumable indexing for new text-readable PDF documents."""
 
 import hashlib
-import math
 from pathlib import Path
 
-import chromadb
 import httpx
+from app.vector_store import open_persistent_client
 from app.config import DOCUMENT_DIR, VECTOR_ROOT
+from app.ingestion.collector_sync import MODEL, embed_texts
 from app.ingestion.document_pipeline import extract_document_pages, inspect_document
+from app.rag_backend.ollama_client import BASE
 
-MODEL = "qwen3-embedding:0.6b"
 COLLECTION = "financial_reports"
 VECTOR_PATH = VECTOR_ROOT / "financial_reports_qwen3_06b"
-
-def embed_texts(http, texts, base="http://127.0.0.1:11434"):
-    response = http.post(f"{base.rstrip('/')}/api/embed", json={"model": MODEL, "input": texts})
-    response.raise_for_status()
-    vectors = response.json()["embeddings"]
-    if len(vectors) != len(texts) or any(
-        len(vector) != 1024 or not all(math.isfinite(x) for x in vector)
-        for vector in vectors
-    ):
-        raise ValueError("Invalid embedding response")
-    return vectors
 
 
 def chunk_id(record):
@@ -68,7 +57,7 @@ def ingest(path, *, dry_run=True):
     if not VECTOR_PATH.is_dir():
         raise FileNotFoundError("Existing vector store not found")
 
-    client = chromadb.PersistentClient(path=str(VECTOR_PATH))
+    client = open_persistent_client(str(VECTOR_PATH))
     collection = client.get_collection(COLLECTION)
 
     before_total = collection.count()
@@ -179,7 +168,7 @@ def ingest(path, *, dry_run=True):
         for start in range(0, len(missing), 8):
             batch = missing[start:start + 8]
 
-            vectors = embed_texts(http, [r["text"] for r in batch])
+            vectors = embed_texts(http, [r["text"] for r in batch], BASE)
 
             if file_sha256(path) != digest:
                 raise ValueError("PDF changed during indexing")

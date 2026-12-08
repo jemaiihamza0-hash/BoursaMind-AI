@@ -1,6 +1,11 @@
 [project]
 name = "boursamind-ai"
-version = "0.1.0"
-description = "Validated multilingual financial training dataset builder"
-requires-python = ">=3.10"
+version = "0.2.0"
+description = "BoursaMind AI: financial intelligence service (Collector Pro consumption, financial analysis, RAG, Qwen answers with citations)"
+requires-python = ">=3.12"
 
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = ["ignore:The opentelemetry._logs module is deprecated:DeprecationWarning"]

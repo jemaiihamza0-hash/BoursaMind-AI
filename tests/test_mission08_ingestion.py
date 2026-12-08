@@ -159,3 +159,21 @@ def test_historical_inputs_unchanged():
     for filename, digest in expected.items():
         path = document_pipeline.RAG_INDEX.parent.parent / "documents" / filename
         assert document_pipeline.file_sha256(path) == digest
+
+
+def test_unexpected_ingestion_failure_is_logged_not_leaked(monkeypatch, caplog):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.ingestion import ingestion_admin_api
+
+    def broken(_path, *, dry_run):
+        raise RuntimeError("internal detail")
+
+    monkeypatch.setattr(ingestion_admin_api, "authorized_document", lambda name: Path(name))
+    monkeypatch.setattr(ingestion_admin_api.ingestion_service, "ingest_document", broken)
+    with caplog.at_level("ERROR", logger="app.ingestion.ingestion_admin_api"):
+        with pytest.raises(HTTPException) as raised:
+            ingestion_admin_api.execute_ingestion("report.pdf", dry_run=True)
+    assert raised.value.status_code == 503 and "internal detail" not in raised.value.detail
+    assert "internal detail" in caplog.text

@@ -4,11 +4,11 @@
 from pathlib import Path
 from contextlib import closing
 import sqlite3
-import chromadb
 
 from app.ingestion import chroma_ingest
 from app.ingestion.document_pipeline import inspect_document
 from app.ingestion.ingestion_catalog import IngestionCatalog
+from app.vector_store import open_persistent_client
 
 
 
@@ -29,8 +29,7 @@ def verify_vector_integrity(path, digest):
 
         expected[record_id] = record
 
-    client = chromadb.PersistentClient(
-        path=str(chroma_ingest.VECTOR_PATH)
+    client = open_persistent_client(str(chroma_ingest.VECTOR_PATH)
     )
     collection = client.get_collection(chroma_ingest.COLLECTION)
 
@@ -140,8 +139,7 @@ def _ingest_tracked(path, catalog, *, dry_run):
             raise RuntimeError("Ingestion requires reconciliation")
 
         # Verify the real vector count before recording success.
-        client = chromadb.PersistentClient(
-            path=str(chroma_ingest.VECTOR_PATH)
+        client = open_persistent_client(str(chroma_ingest.VECTOR_PATH)
         )
         collection = client.get_collection(chroma_ingest.COLLECTION)
 

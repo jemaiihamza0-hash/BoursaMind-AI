@@ -5,6 +5,8 @@ Security is injected from the existing Control Center authorization.
 No independent authentication mechanism is introduced.
 """
 
+import logging
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -18,6 +20,8 @@ from app.config import DOCUMENT_DIR
 from app.ingestion import ingestion_service
 from app.ingestion.ingestion_service import CATALOG_PATH
 from app.ingestion.tracked_ingest import IngestionBusy
+
+LOGGER = logging.getLogger(__name__)
 
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
@@ -44,6 +48,12 @@ class IngestionRequest(BaseModel):
     filename: str = Field(min_length=5, max_length=255)
 
 
+def reserved_name(filename):
+    # os.path.isreserved replaces PurePath.is_reserved (deprecated in 3.13, removed in 3.15).
+    checker = getattr(os.path, "isreserved", None)
+    return checker(filename) if checker else Path(filename).is_reserved()
+
+
 def authorized_document(filename):
     if (
         not isinstance(filename, str)
@@ -54,7 +64,7 @@ def authorized_document(filename):
         or not filename.lower().endswith(".pdf")
         or any(ord(c) < 32 or c in ':*?"<>|' for c in filename)
         or filename != filename.strip()
-        or Path(filename).is_reserved()
+        or reserved_name(filename)
     ):
         raise HTTPException(422, "Invalid PDF filename")
 
@@ -83,6 +93,7 @@ def execute_ingestion(filename, *, dry_run):
     except (ValueError, FileDataError):
         raise HTTPException(422, "PDF rejected or ingestion validation failed") from None
     except Exception:
+        LOGGER.exception("Ingestion failed unexpectedly")
         raise HTTPException(503, "Ingestion unavailable") from None
 
 def create_router(admin_authorization):

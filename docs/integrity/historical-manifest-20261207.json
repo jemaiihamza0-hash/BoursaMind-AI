@@ -1,0 +1,139 @@
+{
+  "historical": {
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\documents\\bo250428.pdf": "4d9c94450a6c293eebf616a27a03ee77fc745d5192c4f0835158ce2107968155",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\documents\\oth-etats-financiers-annuels-consolides-28-04-2025.pdf": "7f6d833ad6354b3084586679e4709df551af32423dda60234b44ba2043de64ff",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\documents\\sfbt-etats-financiers-annuels-individuels-31-12-2024.pdf": "0e7f5d3da25be7f173689ca5c503774bc67b8294b5c68d8f23c418a663d2b06c",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\documents\\SIAME_Rapport_Annuel_2024.pdf": "a0a3f990bbcf2b536f4370ec4273380dc1fc8922d7636bb696725f5ec142409f",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\chroma.sqlite3": "2d211fba9e8a1f91f9a7ed6c64a677e92a77b264ac870021b835cc207c70e99f",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\bae66ffe-800c-45e9-85f5-27d774742748\\data_level0.bin": "de6c2204c67054ff75937fa27efae1cba075b0d8ad379bd7c18e0e4db51acdd8",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\bae66ffe-800c-45e9-85f5-27d774742748\\header.bin": "623f66e59ff07781a38e4cb2515de2aca5815deaf0db24e26bcadfc1daeb709e",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\bae66ffe-800c-45e9-85f5-27d774742748\\index_metadata.pickle": "a7bb847dcbbc151a8fd1fd13504f0fdca782ad8971ef567db15f7bab0e08403f",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\bae66ffe-800c-45e9-85f5-27d774742748\\length.bin": "bbc55d74fc3e312cb04e2b30e138e98584c393f44374c6f33beb2b7c605042c1",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\vectorstore\\financial_reports_qwen3_06b\\bae66ffe-800c-45e9-85f5-27d774742748\\link_lists.bin": "a7d7235b8c7ea9ca3028d7d4cc357cdef25bd7783e2d95608bcd5575702d7130",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\databases\\financial.db": "687ad767db42cfe9b3b6fd93b82c22291fabb5bc1586e2a9cb798691a55e125f",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\databases\\ingestion_catalog.sqlite": "beb3750be6b0bb3e2de022c9eb469cc60c173c72dc3696ccc8b7746967b88843",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\lake\\catalog.sqlite": "95ff209ab9b41ba9afb91db7071e62c82fcea8dfe3d1cec47a48a63731fe316b",
+    "C:\\Users\\LENOVO\\Desktop\\boursamindAI\\storage\\indexes\\rag_index.json": "c26e5e2658bb52b2f9a34ca7c148b96dc257702a544a5575842e6715e4e8aa3e"
+  },
+  "release": {
+    "api-routes.json": [
+      "565588e2e8d59610366446234ed90fae63231ec8f02ea60b2a8c7dd426b31c6c",
+      "565588e2e8d59610366446234ed90fae63231ec8f02ea60b2a8c7dd426b31c6c"
+    ],
+    "application-sha256.json": [
+      "f88442896c3c94239cc8bdb0f2c41115596301a72205ea02dacef7ede97d1dfe",
+      "f88442896c3c94239cc8bdb0f2c41115596301a72205ea02dacef7ede97d1dfe"
+    ],
+    "application.zip": [
+      "b496c29d721d03d6f6cf328ed6c9ca4505e61c7d721515df4e74f2dce4cdcb6e",
+      "b496c29d721d03d6f6cf328ed6c9ca4505e61c7d721515df4e74f2dce4cdcb6e"
+    ],
+    "archive-sha256.json": [
+      "78957793b73f094a07cd2a2b23c3e26a822c7de055abb9db6f5d5f063f9e73e3",
+      "78957793b73f094a07cd2a2b23c3e26a822c7de055abb9db6f5d5f063f9e73e3"
+    ],
+    "CERTIFICATION.txt": [
+      "33a7a01abc52b13a2d370924aee69df9133b1075b81045d5c4e7696e424fb9c3",
+      "33a7a01abc52b13a2d370924aee69df9133b1075b81045d5c4e7696e424fb9c3"
+    ],
+    "CONFIGURATION-NON-SENSIBLE.txt": [
+      "d46d16832d46d8a5832a7ab677ee091d752316a7f6f458ff2f321ace6cf953b2",
+      "d46d16832d46d8a5832a7ab677ee091d752316a7f6f458ff2f321ace6cf953b2"
+    ],
+    "installed-distributions.json": [
+      "85a32171ea74e03518fcb9733a81d6d6ec7c63abad16ba29e6494c91aeee7291",
+      "85a32171ea74e03518fcb9733a81d6d6ec7c63abad16ba29e6494c91aeee7291"
+    ],
+    "INTEGRATION-10.2.txt": [
+      "0fbfb72d03d0dc6fd50015a027fd04e74aae3a49955ffbe3a56b582fc1b6dbea",
+      "0fbfb72d03d0dc6fd50015a027fd04e74aae3a49955ffbe3a56b582fc1b6dbea"
+    ],
+    "integrity-after.json": [
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8",
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8"
+    ],
+    "integrity-before.json": [
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8",
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8"
+    ],
+    "integrity-restored.json": [
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8",
+      "190ef087f321dd96a81028016c816dc1946ded03ebe374e318488e862fa738a8"
+    ],
+    "pytest-restore.txt": [
+      "64a27d1ef8f1d903a68f05c3bde1c6cc92fad0807594204d7595ccb0578f853a",
+      "64a27d1ef8f1d903a68f05c3bde1c6cc92fad0807594204d7595ccb0578f853a"
+    ],
+    "requirements-windows-py313-hashed.lock": [
+      "2da8d81e29728d78ab0a6e58169da74db9fec288d1d7f49a4eb30826b7eed558",
+      "2da8d81e29728d78ab0a6e58169da74db9fec288d1d7f49a4eb30826b7eed558"
+    ],
+    "requirements-windows-py313.lock": [
+      "0e1b50ed54779c8927bd362b2560e22338f6e171053d8b4b3e0338b40ebfab2b",
+      "0e1b50ed54779c8927bd362b2560e22338f6e171053d8b4b3e0338b40ebfab2b"
+    ],
+    "RESTAURATION.txt": [
+      "f19d5c79e0bfa3dedf8427f2365aa3e9661e2ef955c823e51d284b8932dfae5e",
+      "f19d5c79e0bfa3dedf8427f2365aa3e9661e2ef955c823e51d284b8932dfae5e"
+    ],
+    "restore-result.json": [
+      "b9b08e96f1aa81d4be5053aeb2aed685e7d54747f9aea1f445e09114434d2b47",
+      "b9b08e96f1aa81d4be5053aeb2aed685e7d54747f9aea1f445e09114434d2b47"
+    ],
+    "runtime.json": [
+      "24bad326d88ffdaa7c4224ce55d8c6a214a03fc3580251f5e14040d3c96ec894",
+      "24bad326d88ffdaa7c4224ce55d8c6a214a03fc3580251f5e14040d3c96ec894"
+    ],
+    "uvicorn-smoke.txt": [
+      "82e45b3c8afff523bd4853a7439c5fc032f84f021010e5eea6545c74d82db989",
+      "82e45b3c8afff523bd4853a7439c5fc032f84f021010e5eea6545c74d82db989"
+    ],
+    "vector-restore.txt": [
+      "ea720809af6cc97e2c1553fd8f1b6cb1e3daaa742863d18b488b608d4b779486",
+      "ea720809af6cc97e2c1553fd8f1b6cb1e3daaa742863d18b488b608d4b779486"
+    ],
+    "verify_release.py": [
+      "b1f10299bba90ea8d82ea1b7c27ac759341cb07ed0932b0f91d66af3dbcca256",
+      "b1f10299bba90ea8d82ea1b7c27ac759341cb07ed0932b0f91d66af3dbcca256"
+    ],
+    "verify_restored_vector.py": [
+      "74d265f7dc7859ad990cb25e4951e52679ab05215ec579fafc2e17ae8ca1d976",
+      "74d265f7dc7859ad990cb25e4951e52679ab05215ec579fafc2e17ae8ca1d976"
+    ],
+    "verify_wheels.py": [
+      "2e1f3577c8b13769de8796b2da386ee99f4e31f651207472b7fa958c8d2577b1",
+      "2e1f3577c8b13769de8796b2da386ee99f4e31f651207472b7fa958c8d2577b1"
+    ],
+    "wheel-artifacts-sha256.json": [
+      "b384a6a958cc700cc13b8e596e3ce586d79fbcbd288557ed78ff91deb02f3da2",
+      "b384a6a958cc700cc13b8e596e3ce586d79fbcbd288557ed78ff91deb02f3da2"
+    ]
+  },
+  "integrity": {
+    "financial.db": [
+      [
+        "ok"
+      ]
+    ],
+    "chroma.sqlite3": [
+      [
+        "ok"
+      ]
+    ],
+    "ingestion_catalog.sqlite": [
+      [
+        "ok"
+      ]
+    ],
+    "catalog.sqlite": [
+      [
+        "ok"
+      ]
+    ]
+  },
+  "observations": [
+    913,
+    114
+  ],
+  "chunks": 1170
+}

@@ -1,5 +1,6 @@
 """Version-one client API. Human identities are not consulted here."""
 import asyncio
+import logging
 import os
 import re
 import sqlite3
@@ -16,6 +17,7 @@ from .financial_engine import calculate_financials
 from .schemas import ChatInput, FinancialInput
 
 router = APIRouter(prefix="/api/v1")
+LOGGER = logging.getLogger(__name__)
 MAX_BODY = 16384
 
 
@@ -77,6 +79,7 @@ async def gateway(request, scope, endpoint, schema, operation, model=None, expec
         status = 499
         raise
     except Exception:
+        LOGGER.exception("Client request %s failed", request_id)
         data = {"error": "Request could not be completed"}
     finally:
         duration = round((perf_counter()-started)*1000)

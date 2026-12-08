@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $project = Split-Path -Parent $PSScriptRoot
-$python = Join-Path $project ".mission104-real-20261207\venv\Scripts\python.exe"
+$python = Join-Path $project ".venv\Scripts\python.exe"
 Set-Location $project
 
 $running = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |

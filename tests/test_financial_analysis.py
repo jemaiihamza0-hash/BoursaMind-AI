@@ -1,8 +1,8 @@
 import json
 import unittest
 
-from boursamind_ai.evidence_guard import expected_results
-from boursamind_ai.rag_integration import financial_analysis, revenue_growth
+from app.evidence.evidence_guard import expected_results
+from app.rag.rag_integration import financial_analysis, revenue_growth
 
 
 DIGEST = "a" * 64
@@ -140,3 +140,17 @@ class FinancialAnalysisTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_multilingual_units_and_guard_text_are_valid_utf8():
+    # Regression (M02): app/ copies held cp1252 mojibake, so Arabic units never matched.
+    from app.ai.evaluate import unit
+    from app.evidence import evidence_guard
+
+    assert unit("بآلاف الدنانير التونسية") == "TND_thousand"
+    assert unit("دينار تونسي") == "TND"
+    assert unit("٪") == "percent"
+    for path in ("app/ai/evaluate.py", "app/evidence/evidence_guard.py", "app/data/build_dataset.py"):
+        text = open(path, encoding="utf-8").read()
+        assert not any(marker in text for marker in ("Ã©", "Ø§", "Ù„")), path
+    assert "تعامل مع الأدلة" in json.dumps(vars(evidence_guard), default=str, ensure_ascii=False)

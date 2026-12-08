@@ -4,13 +4,15 @@
 from datetime import date
 from pathlib import Path
 
-import chromadb
 import httpx
 
+from app.vector_store import open_persistent_client
 from app.config import FINANCIAL_DB, VECTOR_ROOT
 
-EMBED_MODEL = "qwen3-embedding:0.6b"
-OLLAMA_URL = "http://127.0.0.1:11434/api/embed"
+from app.ingestion.collector_sync import MODEL as EMBED_MODEL
+from app.rag_backend.ollama_client import BASE
+
+OLLAMA_URL = f"{BASE}/api/embed"
 COLLECTION_NAME = "financial_reports"
 VECTOR_PATH = VECTOR_ROOT / "financial_reports_qwen3_06b"
 
@@ -50,7 +52,7 @@ def semantic_passages(question, filename, limit=5, *, scope):
     if len(embeddings) != 1 or len(embeddings[0]) != 1024:
         raise ValueError("unexpected embedding dimensions")
 
-    client = chromadb.PersistentClient(path=str(VECTOR_PATH))
+    client = open_persistent_client(str(VECTOR_PATH))
     collection = client.get_collection(COLLECTION_NAME)
 
     results = collection.query(

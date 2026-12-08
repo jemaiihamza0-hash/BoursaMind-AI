@@ -1,0 +1,23 @@
+diff -ru a/app/config.py b/app/config.py
+--- a/app/config.py	2026-12-09 00:15:20.208051100 +0100
++++ b/app/config.py	2026-12-09 00:15:20.385612300 +0100
+@@ -1,4 +1,4 @@
+-﻿"""Central configuration for BoursaMind AI."""
++"""Central configuration for BoursaMind AI."""
+ 
+ import os
+ from pathlib import Path
+diff -ru a/app/ingestion/collector_sync.py b/app/ingestion/collector_sync.py
+--- a/app/ingestion/collector_sync.py	2026-12-09 00:15:20.076641900 +0100
++++ b/app/ingestion/collector_sync.py	2026-12-09 00:15:20.379307800 +0100
+@@ -640,7 +640,9 @@
+ 
+         vectors = UnavailableVectors()
+     else:
+-        vectors = chromadb.PersistentClient(path=str(root / "vectors"))
++        from app.vector_store import open_persistent_client
++
++        vectors = open_persistent_client(root / "vectors")
+     with httpx.Client(timeout=25, trust_env=False, headers={"X-API-Key": key}) as collector, \
+             httpx.Client(timeout=180, trust_env=False) as ollama:
+         sync = CollectorSync(IngestionCatalog(root / "ingestion_catalog.sqlite"),

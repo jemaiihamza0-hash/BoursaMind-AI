@@ -322,7 +322,7 @@ def main():
     parser.add_argument("--language", default="en", choices=("en", "fr", "ar"))
     parser.add_argument("--local", action="store_true", help="Use local SQLite instead of RAG HTTP")
     parser.add_argument("--rag-url", default=os.getenv("BOURSAMIND_RAG_URL", "http://127.0.0.1:8001"))
-    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    parser.add_argument("--ollama-url", default=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--model", default="qwen3.5:9b-q4_K_M")
     args = parser.parse_args()
     periods = args.period or ([args.prior, args.current] if args.prior and args.current else [])

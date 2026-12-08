@@ -111,13 +111,10 @@ def test_client_gateway_and_remote_calculation(api, monkeypatch):
     assert report["findings"][0]["value"] == "1.53"
 
 
-@pytest.mark.parametrize("package", ["app", "src"])
-def test_guard_hallucinations_and_admission(historical, package):
+def test_guard_hallucinations_and_admission(historical):
     from app.rag.local_client import LocalFinancialClient
-    from app.rag import rag_integration
-    from boursamind_ai import rag_integration as packaged
+    from app.rag import rag_integration as integration
 
-    integration = rag_integration if package == "app" else packaged
     source, root = historical
     client = LocalFinancialClient(source.path, document_dir=root)
 
@@ -139,15 +136,13 @@ def test_guard_hallucinations_and_admission(historical, package):
 
 def test_detached_guard_package_is_declarative():
     from app.evidence.evidence_guard import generate
-    from boursamind_ai.evidence_guard import generate as packaged
 
     package = {"language": "en", "evidence": [
         {"id": "a", "source": "user", "entity": "SIAME", "scope": "standalone",
          "period": "2024-12-31", "metric": "assets", "value": "100.01", "unit": "TND"},
     ], "checks": [{"operation": "fact", "refs": ["a"]}]}
-    for runner in (generate, packaged):
-        response = runner("Calculate", package, echo)
-        assert response["evidence_status"] == "unverified_client_inputs"
+    response = generate("Calculate", package, echo)
+    assert response["evidence_status"] == "unverified_client_inputs"
 
 
 def test_conflict_blocks_report_semantic_and_local(api, historical, monkeypatch):
