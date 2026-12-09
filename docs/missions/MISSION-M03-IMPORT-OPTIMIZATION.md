@@ -1,237 +1,245 @@
-# MISSION M03 — Import optimization & BoursaMind AI completion (M03-FINAL)
+# MISSION M03 — Intelligence financière complète & finalisation de la synchronisation (M03-FINAL)
 
-Date : 2026-12-09 · Branche : `main` (seule branche) · Aucun push, aucun déploiement, VPS et
-Collector Pro non modifiés. Les chiffres ci-dessous proviennent d'exécutions réelles ; les états
-« en cours » sont signalés comme tels.
+Date : 2026-12-09 · BoursaMind : branche `main`, commit local `9d3413d` · Collector Pro (local) :
+branche `codex/m03-extraction-quality`, commit local `a4ff8dc`. Aucun push, aucun déploiement, VPS
+non modifié (SSH en lecture seule). Tous les chiffres proviennent d'exécutions réelles du 2026-12-09
+sur le corpus `.sync4-final-20261208`.
 
 ## 1. Synthèse
 
 | Domaine | Résultat |
 |---|---|
-| Blocage d'extraction | Extraction isolée dans un processus tuable (timeouts par phase, arbre de processus tué), échecs bornés (3) puis isolement persistant, reprise automatique, maintien en éveil. `bo18112026.pdf` : **publié**. Depuis le redémarrage : 0 erreur, 0 quarantaine. |
-| Synchronisation | Worker unique (`.venv`, pipeline `m03-2`), tunnel SSH supervisé, limite 64 Mo active, reconcile en cours (voir §4). |
-| API | Routeur `/ai/collector` (10 routes Swagger) dans l'application FastAPI existante. |
-| Intelligence financière | 12 banques sur 13 couvertes depuis les états publiés ; 1 031 observations dont 808 VERIFIED par identités comptables. |
-| RAG | Attribution par identité de document (problème Attijari corrigé), filtres période, reclassement, déduplication, contrôle numérique des réponses, abstention. |
-| Tests | 191 réussis, 3 ignorés (opt-in), 0 échec ; 16 tests fonctionnels API exécutés (§9). |
+| Couverture financière | 329 documents (257 états financiers, 72 rapports annuels), 111 émetteurs (83 du registre), 14 secteurs. 6 434 observations dont 3 308 VERIFIED (84 émetteurs) ; 66 118 lignes imprimées conservées (50 766 distinctes). |
+| Arabe | BTL lisible : 86/86 valeurs VERIFIED sur l'échantillon de contrôle. Dans la base : 166 observations arabes, dont 109 VERIFIED (BTL, Al Baraka, QNB, Best Lease, SRTGN), et 6 578 lignes arabes conservées. |
+| Qwen / précision | Jeu d'évaluation de 38 questions. Pipeline M03 : **36/38**. Qwen seul sur passages (comportement antérieur) : **13/38**. Chiffres : 28/28 (FR, AR, EN). Ratios, évolution et comparaison : 4/4. Questions pièges : 3/3, aucune valeur inventée. |
+| Latence | Recherche : p50 2,93 s (avant, pendant import) → 0,69 s (après, worker au repos). Réponses chiffrées : ~0,01 s (moteur). Mesure après pendant import : non encore possible (aucun import depuis 14:33), voir §6. |
+| Synchronisation | Réconciliation terminée (2 440/2 440 à 14:25). Événements postérieurs traités : curseur 42 973 → 44 777. Patch différé appliqué à l'arrêt propre. 0 échec, 0 document bloquant. |
+| API | `/ai/collector` : 15 routes Swagger dans l'application FastAPI existante, sans API parallèle. |
+| Tests | BoursaMind : 200 réussis, 3 ignorés, 0 échec. Collector Pro : 35 réussis (image Docker locale). |
 
-## 2. Documents (catalogue `.sync4-final-20261208`, lecture seule, état au 2026-12-09 11:47)
+## 2. Couverture (base dérivée `collector_financials.sqlite`, reconstruite le 2026-12-09 13:35 UTC)
 
-| Catégorie | Nombre |
-|---|---|
-| Inventaire Collector (disponibles) | 2 440 (1 448 HTML, 946 PDF, 46 XLSX) |
-| Publiés | 1 823 |
-| En attente admissibles (`withdrawn` sous l'ancienne configuration, retraités par le reconcile) | 691 à 11:25 (598 HTML, 87 PDF, 6 XLSX) → 613 `withdrawn` restants à 11:47, décroissant (voir §4) |
-| Isolés (quarantaine `insufficient_text`, pages non financières) | 4 |
-| Exclusions définitives (Collector : extraction `empty` 8 HTML, `unsupported` 5 XLSX, `failed` 2 PDF) | 15 |
-| Échecs comptés (`collector_failures`) | 0 |
-| Documents > 20 Mo publiés (limite 64 Mo) | 6 |
+| Secteur | Émetteurs | Documents | Observations | VERIFIED | Lignes |
+|---|---|---|---|---|---|
+| Banques | 21 | 82 | 1 421 | 1 116 | 27 665 |
+| Industrie | 18 | 63 | 1 709 | 777 | 13 638 |
+| Distribution | 8 | 33 | 711 | 334 | 4 873 |
+| Assurance | 16 | 32 | 240 | 75 | 4 722 |
+| Sociétés non classées (non enregistrées) | 17 | 25 | 561 | 226 | 3 726 |
+| Leasing | 8 | 22 | 452 | 150 | 4 142 |
+| Agroalimentaire | 3 | 13 | 332 | 150 | 1 433 |
+| Holdings | 3 | 12 | 304 | 146 | 1 478 |
+| Immobilier | 3 | 11 | 136 | 58 | 1 071 |
+| Transport | 2 | 8 | 120 | 62 | 735 |
+| Technologie | 3 | 8 | 254 | 86 | 1 348 |
+| Investissement (SICAF/SICAR) | 3 | 5 | 176 | 112 | 687 |
+| Microfinance | 1 | 2 | 18 | 16 | 600 |
+| Inconnu (états illisibles) | 10 | 13 | 0 | 0 | 0 |
 
-XLSX : 46 dans l'inventaire = 35 publiés + 6 en attente du reconcile + 5 non supportés par Collector
-(exclusion définitive, aucun texte fourni).
+- Avant M03-FINAL : banques seulement, 62 documents, 1 031 observations, 808 VERIFIED, aucune
+  ligne non reconnue conservée.
+- Documents sans observation : 52 états sur 257, 28 rapports annuels sur 72.
+- Validé hors ligne sur les 251 états PDF (même texte que la base) :
+  - VERIFIED : 1 671 → 2 561 ;
+  - documents sans aucune ligne : 49 → 27 ;
+  - aucune régression document par document entre les passages successifs.
+- `financial.db` n'est jamais écrit. Les 913 observations historiques (SIAME, SFBT) sont inchangées.
 
-## 3. Chunks et embeddings
+## 3. Moteur financier multi-secteur (§1, §2)
 
-- Collection unique `collector-corpus`, `qwen3-embedding:0.6b` (dim 1024) sur GPU.
-- 68 482 chunks à l'arrêt du 2026-12-08 → 77 273 au 2026-12-09 11:28 (nouveaux documents seulement).
-- Aucun ré-embedding inutile : depuis le redémarrage, 803 documents inchangés ont été validés sans
-  téléchargement ni embedding (`metadata` + `chroma_lookup`), 173 téléchargés et indexés.
-- CPU vs GPU : cosinus ≥ 0,99927 ; GPU ≈ 36× plus rapide (M01).
+- **Dictionnaire extensible** `config/financial_concepts.json` :
+  - profils `bank`, `insurance`, `leasing`, `company`, avec phrases de détection ;
+  - concepts et synonymes en FR, AR et EN ;
+  - identités déclaratives (totaux et chaînes) ;
+  - vocabulaire des questions.
 
-## 4. État réel de la synchronisation
+  Ajouter un synonyme ou un concept ne demande aucun code. Le registre des émetteurs (`config/issuers.json`, environ 90 émetteurs avec secteur, alias, fichiers et domaines) l'est aussi. Un émetteur non enregistré garde le radical du nom de ses états.
+- **Profils.**
+  - Les assureurs sont reconnus avant les codes BCT. Ils numérotent aussi AC/PA, et 16 d'entre eux étaient auparavant classés « banque ».
+  - Tableaux Brut / Amortissements / Net et Brut / Cessions / Net : colonnes nettes retenues si brut − amortissement = net.
+- **Normalisation.**
+  - Unités : « Exprimé TND », « en TND », « أ.د.ت », « الوحدة: 1 000 دينار » (ordre visuel), « ألف دينار ».
+  - Dates `aaaa/mm/jj`.
+  - Colonnes « publié / retraité » dont la date est sur les lignes suivantes (BH, BTK).
+  - Signes « - 5 154 033 » : les deux lectures sont testées, les identités tranchent.
+  - Glyphes arabes de présentation (U+FB50–FEFC), ی/ک/ھ.
+  - Lignes arabes stockées en ordre visuel (montants en tête).
+- **Rien n'est jeté.** Toute ligne d'état est stockée dans `line_items` (libellé, code, valeur, page, ligne brute), même non reconnue. Elle est interrogeable par `financials/statements` et `financials/search`.
+- **Calcul déterministe** (Decimal) :
+  - ratios : ROA, ROE (part du groupe en consolidé), coefficient d'exploitation, crédits/dépôts, coût du risque, marges, capitaux propres/actif, liquidité générale, endettement, sinistralité ;
+  - croissances ;
+  - comparaisons à même date d'arrêté et même périmètre ;
+  - distributions sectorielles : médiane, quartiles, classement.
 
-- Checkpoint Collector : curseur 42 973 (préservé à travers les redémarrages).
-- Reconcile : 1 210 / 2 440 au 2026-12-09 11:47 (signature changée par le pipeline `m03-2`,
-  reprise depuis 0 en sautant les publiés inchangés). Les documents restants sont surtout des HTML
-  génériques en attente, en dernier par la priorité (banques et rapports financiers d'abord).
-- Événements Collector postérieurs au checkpoint : traités par `sync_once` après la fin du
-  reconcile (même boucle `watch`).
-- Tunnel : `scripts/collector-tunnel.ps1` (sonde `/health` toutes les 30 s, reconnexion après
-  2 échecs) ; dernier redémarrage 10:42, sonde OK.
+  Les ratios n'utilisent que des valeurs VERIFIED.
+- **Détection d'incohérences.**
+  - Pour chaque (émetteur, indicateur, période, périmètre), la meilleure valeur est retenue dans cet ordre : VERIFIED, puis états avant rapport annuel, puis document clos sur la période, puis version la plus récente.
+  - Le nombre de documents concordants est compté (`corroborated_by`).
+  - Tout désaccord est publié : `conflict` (deux valeurs VERIFIED) ou `discrepancy`.
+  - État actuel : 60 conflits et 182 identités en échec. Exemple : ASSAD 2024, états individuels contre un tableau du rapport annuel 2025.
+- **Bug corrigé pendant la validation.** Pour un arrêté annuel, la « période précédente » pouvait être un semestriel (BIAT : 30/06/2025). La comparaison se fait désormais avec la même date un an plus tôt, et c'est testé. ROE BIAT 2025 = 385 264 / moyenne(2 367 818 ; 2 226 391) = 16,77 %, vérifié à la main.
 
-## 5. Extraction : aucun document ne peut bloquer le pipeline
+## 4. Arabe (§3)
 
-- `app/ingestion/extract_job.py` : extraction dans un processus enfant (`CREATE_NEW_PROCESS_GROUP`),
-  délai global `BOURSAMIND_EXTRACT_TIMEOUT` (900 s), `taskkill /T /F` au-delà → quarantaine
-  `extraction_timeout` ; plantage → `extraction_crashed`.
-- Téléchargement borné (`BOURSAMIND_DOWNLOAD_TIMEOUT`, 600 s), OCR par page 45 s puis repli 150 dpi
-  120 s.
-- Échecs hors panne de service comptés ; au 3e (`BOURSAMIND_MAX_ATTEMPTS`) : isolement persistant
-  `processing_failed`. Panne réseau / Ollama / 5xx : non imputée au document, reprise automatique.
-- Cause du blocage de 3 h observé : mise en veille du PC (Kernel-Power 42/107). Corrigé par
-  `SetThreadExecutionState` et par la reconnexion supervisée du tunnel.
-- `bo18112026.pdf` (3,5 Mo) : publié.
+- **Diagnostic BTL.**
+  - Le texte pypdf de Collector est en ordre logique avec des montants justes.
+  - L'extraction locale de BoursaMind produisait un ordre visuel (années « 5202 », colonnes inversées).
+  - Cause : BoursaMind rejetait le texte Collector marqué `ocr_review`.
+  - Correction : texte Collector accepté pour `done` et `ocr_review` ; ré-indexation unique des documents `ocr_review` (pipeline `m03-3`).
+- **Analyse arabe.**
+  - Chiffres arabo-indiens et persans, séparateurs.
+  - Codes إيراد/عبء/أصل/خصم/تعهد/مال ذاتي (PR/CH/AC/PA/HB/CP).
+  - Mois arabes (جانفي…ديسمبر).
+  - Unités ; repli des hamzas.
+  - Colonnes datées par la date de clôture du document quand l'en-tête est illisible (`period_source=document`, 110 observations), avec corroboration : la colonne N-1 de 2025 égale les valeurs propres du document 2024.
+- **Résultat.**
+  - BTL : 86/86 VERIFIED sur l'échantillon, à partir du texte Collector réel (fixture `tests/fixtures/collector_btl_arabic.json`).
+  - Questions arabes de l'évaluation : 3/3.
+- **OCR arabe.**
+  - Collector Pro local (Tesseract `ara+fra+eng`) lit le rapport d'auditeur scanné de BTL.
+  - Côté BoursaMind, Tesseract local n'a pas `ara` : l'OCR arabe relève de Collector (§11).
 
-## 6. Intelligence financière (Collector → Financial Engine)
+## 5. Qwen : précision et évaluation (§4)
 
-`app/rag_backend/bank_statements.py` + `app/ingestion/collector_financials.py` → base dérivée
-`<root>/collector_financials.sqlite` (reconstruite atomiquement ; `financial.db` n'est jamais écrit).
+- **Réponses chiffrées par le moteur.** Une question qui nomme un émetteur et un indicateur (FR, AR ou EN) reçoit :
+  - la valeur imprimée et son unité ;
+  - le statut ;
+  - le document, la page et la ligne imprimée citée ;
+  - le périmètre déclaré.
 
-- Présentation BCT / NCT 21 : codes AC/PA/CP/PR/CH, notes « (1-3) », « 4.1 », « III-1 », « (3) »,
-  négatifs entre parenthèses, colonnes « Variation / Ecart / % », charges imprimées sans signe,
-  colonnes « publié / retraité », dates « 31/12/2025 », « 31 décembre 2025 », « déc.-25 ».
-- Unités normalisées en TND (mille / millier / K.TND / 1.000 DT ; dinars pour Wifak). Périmètre
-  individuel / consolidé déclaré par le document (efd/efc, individuels/consolidés).
-- VERIFIED seulement si une identité tient exactement dans la colonne : lignes d'actif = total
-  actif, lignes de passif = total passif, lignes de capitaux propres, actif = passif + capitaux
-  propres (+ minoritaires), PNB = produits − charges d'exploitation bancaire, PNB → résultat
-  d'exploitation → résultat net, résultat net − minoritaires = part du groupe. Lectures ambiguës
-  départagées par ces identités, jamais devinées.
-- Ratios uniquement sur des chiffres VERIFIED : ROA, ROE (part du groupe en consolidé),
-  coefficient d'exploitation, crédits/dépôts, coût du risque, croissance PNB et résultat net.
-- Divergences entre sources (ex. chiffres retraités) signalées dans `conflicts`, jamais masquées.
+  Ratios, évolutions et classements sont calculés par le moteur. Qwen ne calcule ni ne restitue de chiffre de mémoire. Sinon, Qwen répond sur des extraits filtrés (émetteur, période), et un nombre absent des extraits annule la réponse.
+- **Questions non chiffrées.** Le classement favorise la prose.
+- **Préfixes arabes.** « للبنك… » désigne bien l'émetteur.
+- **Jeu d'évaluation** `tests/fixtures/collector_qa_eval.json`, exécuté par `python -m app.rag_backend.collector_eval` :
+  - 38 questions sur 13 secteurs, 3 langues et les années 2023 à 2025 ;
+  - types : chiffre, ratio, évolution, comparaison, piège, documentaire ;
+  - chaque valeur attendue a été contrôlée contre la ligne imprimée citée dans `evidence`.
 
-### Observations financières avant / après
+| Voie | Exactitude | Chiffres | Ratios / évolution / comparaison | Pièges | Documentaire | p50 / p95 |
+|---|---|---|---|---|---|---|
+| Qwen seul sur passages (avant) | 13/38 | 9/28 | 0/4 | 3/3 | 1/3 | 2,79 / 4,42 s |
+| Pipeline M03 (moteur + Qwen) | **36/38** | **28/28** | **4/4** | **3/3** | 1/3 | 0,00 / 3,35 s |
 
-| | Avant | Après |
+- Les deux échecs sont des abstentions de Qwen (commissaires aux comptes de la STB 2024, stratégie de Poulina), alors que la recherche remonte les bons passages (rapport STB p.7, présentation PGH). C'est une abstention, pas une erreur.
+- Aucune confusion de filiale : les questions sur « BNA Assurances » ne renvoient jamais les chiffres de BNA. Le PNB d'un assureur reçoit une abstention.
+
+## 6. Latence (§5)
+
+| Mesure (API locale, 60 recherches + 15 réponses, séquentiel) | Recherche p50 / p95 / p99 / max | Réponse p50 / p95 / p99 |
 |---|---|---|
-| Historique `financial.db` (SIAME, SFBT) | 913 (114 VERIFIED) | 913 (114 VERIFIED), fichiers historiques identiques (14/14 empreintes du manifeste) |
-| Banques depuis Collector | 0 | 1 031 observations, 808 VERIFIED, 62 documents |
+| Avant, pendant l'import (réconciliation 2 090/2 440) | 2,93 / 5,09 / 5,88 / 10,18 s | 3,68 / 6,84 / 23,28 s |
+| Après, worker au repos (rattrapé) | 0,69 / 0,91 / 1,24 / 2,31 s | 0,01 / 1,73 / 3,57 s |
+| Après, pendant l'import | non mesuré : aucun import depuis 14:33 (worker à jour, scrutation OK) | non mesuré |
 
-### Couverture bancaire au 31/12/2025 (métriques distinctes, observations VERIFIED)
+0 erreur dans toutes les mesures. Les mesures « avant » et « après repos » ne sont pas prises dans les mêmes conditions de
+charge : le gain pendant l'import n'est pas encore prouvé par une mesure. Le benchmark (`latency/bench.py`) attend
+la prochaine activité du worker pour mesurer avec la même charge. Les questions chiffrées du benchmark sont désormais servies par
+le moteur sans LLM, ce qui explique la réponse p50 de 0,01 s.
 
-| Banque | Individuel | Consolidé |
+- **Décomposition avant** : attente du verrou p50 1,70 s ; réouverture de vue froide 1,37 s (contre 0,011 s sur vue chaude) ; embedding de la question 0,066 s.
+- **Mesures prises.**
+  - Catalogue en WAL : les lecteurs ne sont jamais bloqués par le worker.
+  - Vue Chroma chaude (`StoreReader`), rouverte seulement si l'empreinte du store change.
+  - Priorité interactive : un lecteur signale son activité ; le worker attend, avant chaque lot d'embeddings, au plus `BOURSAMIND_INTERACTIVE_WAIT` secondes (30 par défaut).
+  - Lots configurables (`BOURSAMIND_EMBED_BATCH`, 32 par défaut).
+  - Questions chiffrées servies sans LLM.
+- **Choix d'architecture.** Ollama sert un seul modèle d'embedding pour le worker et les lecteurs. La séparation ingestion/requêtes est assurée par la priorité entre lots, plutôt que par un second processus d'écriture, ce qui garde un seul worker. L'intégrité est inchangée : écritures toujours sous verrou exclusif.
+
+## 7. Synchronisation (§6) — état réel
+
+- **Réconciliation terminée** : 2 440/2 440, `completed=1` le 2026-12-09 à 13:25:19 UTC, sans redémarrage de l'import.
+- **Nouveaux événements traités ensuite.** Le curseur passe de 42 973 (inventaire) à 44 693 (14:32), puis 44 777 (14:40). Dernier succès à 13:40 UTC, aucune erreur.
+- **Catalogue** : 2 455 publiés, 15 retirés (exclusions définitives Collector), 5 en quarantaine `insufficient_text` (flux RSS et sitemaps INS, lilas.com.tn : pas de texte). 0 échec compté.
+- **Corpus** : 94 504 chunks dans `collector-corpus` (77 273 le matin). Aucun ré-embedding inutile : les documents inchangés sont validés par métadonnées et recherche Chroma.
+- **Patch différé.** `M03F-collector-sync-reader` a été appliqué au redémarrage propre de 14:08, fait par l'utilisateur via `start-collector-watch.ps1`, puis supprimé.
+- **Robustesse.**
+  - La signature de réconciliation ne dépend plus du checkpoint.
+  - Les quarantaines transitoires sont retentées à chaque cycle.
+  - La boucle `watch` survit à une erreur de comptabilité d'erreur.
+  - Un seul worker : `9828`, lanceur `.venv` et son enfant `46308`.
+  - Checkpoint et vecteurs préservés.
+- **Supervision** : `GET /ai/collector/status` (curseur, statuts, réconciliation, activité, date de la base financière).
+- **Incident causé par moi, 12:22.** Mon script de lecture (`dump.py`) gardait un curseur ouvert sur le catalogue. Le commit du worker a échoué (`database is locked`) et sa gestion d'erreur a relevé la même erreur : le worker s'est arrêté.
+  - Corrections : catalogue en WAL, boucle durcie, lecteurs qui font `fetchall()` puis `close()`.
+  - L'utilisateur a relancé le worker après explication. Aucune donnée perdue : checkpoint et réconciliation repris.
+
+## 8. API `/ai/collector` (§7, Swagger `/docs`)
+
+`status`, `stats`, `issuers`, `documents`, `search` (recherche documentaire), `answer` (Q&R citée), `financials/coverage`, `financials/{code}` (indicateurs et ratios), `financials/{code}/history`, `financials/{code}/statements`, `financials/compare`, `financials/search` (recherche financière), `financials/inconsistencies`, `sectors/{secteur}`, `reports/analyze` (tous secteurs, position sectorielle).
+
+Les routes bancaires spécifiques (`banks/*`) sont remplacées. Les 15 routes ont été appelées sur la base réelle : 200, et 404 pour un secteur ou un émetteur inconnu.
+
+## 9. Tests et validation réelle (§9)
+
+- BoursaMind : `pytest` 200 réussis, 3 ignorés (opt-in), 0 échec. Nouveaux tests :
+  - arabe BTL ;
+  - profils ;
+  - corroboration et conflits ;
+  - semestriel ≠ période précédente ;
+  - réponses moteur FR/EN/AR ;
+  - préfixes arabes ;
+  - WAL, priorité interactive, rafraîchissement `ocr_review`, `StoreReader`.
+- Validations réelles :
+  - évaluation des 38 questions (§5) ;
+  - 15 routes API ;
+  - analyse de rapport SFBT 2025 consolidé (21 indicateurs, ratios VERIFIED, 3,7 s) ;
+  - comparaison BIAT / BNA / Amen ;
+  - réponse arabe BTL citée (`btl_efd311225.pdf` p.3).
+- Collector Pro local : 35 tests dans l'image `collector-pro-local:m03`, dont l'OCR réel et l'intégration HTTP.
+
+## 10. Fichiers
+
+- **Ajoutés** :
+  - `app/rag_backend/financial_statements.py` (renommé depuis `bank_statements.py`, `git mv`) ;
+  - `app/rag_backend/financial_answers.py`, `app/rag_backend/collector_eval.py` ;
+  - `config/financial_concepts.json`, `config/issuers.json` ;
+  - `tests/test_financial_statements.py` (renommé depuis `test_bank_statements.py`) ;
+  - `tests/fixtures/collector_btl_arabic.json`, `tests/fixtures/collector_qa_eval.json`.
+- **Modifiés** :
+  - `app/ingestion/{collector_financials,collector_sync,ingestion_catalog}.py` ;
+  - `app/rag_backend/{collector_api,collector_rag,issuers}.py`, `app/vector_store.py` ;
+  - `README.md` ;
+  - `tests/test_collector_{m03,rag,sync}.py`, `tests/test_vector_store.py`.
+- **Supprimés** : `docs/pending/M03F-collector-sync-reader.patch` (appliqué), `BankFinancials` et les routes `banks/*` (remplacés, sans doublon).
+- **Collector Pro** : `app/extract.py`, `app/config.py`, `Dockerfile`, `.env.example`, `tests/test_http_integration.py`, `tests/test_extract.py` (nouveau).
+
+## 11. Collector Pro — séparation des problèmes (§11)
+
+| Origine | Problème | État |
 |---|---|---|
-| BIAT | 13 métriques / 14 V | 13 / 11 V |
-| BNA | 14 / 27 V | 15 / 30 V |
-| STB | 8 / 0 V (état individuel 2025 absent du corpus ; rapport annuel seul) | 16 / 30 V |
-| Amen Bank | 14 / 28 V | 6 / 10 V |
-| Attijari | 14 / 14 V | — (état consolidé non lu) |
-| Banque de Tunisie | 14 / 22 V | 8 / 4 V |
-| BH Bank | 5 / 5 V (bilan) | 6 / 5 V |
-| UIB | 13 / 13 V | 6 / 4 V |
-| UBCI | 5 / 0 V | 10 / 0 V |
-| ATB | 5 / 5 V (bilan) | 6 / 3 V |
-| BTE | 13 / 9 V | 13 / 7 V |
-| Wifak | 12 / 36 V | 12 / 36 V |
-| BTL | aucune donnée : états publiés en arabe, chiffres inversés à l'extraction (« 2022 » pour 2024) — exclu plutôt que faux | — |
+| Collector | Pages sans couche texte (PDF scannés), glyphes non mappés ou formes de présentation : texte vide ou `needs_ocr` (82 PDF en production) ; texte douteux `ocr_review` (42). | Corrigé en local : OCR `pdftoppm` + Tesseract `ara+fra+eng` par page, budget par document, moteur noté par page (`text-layer`/`ocr`/`sheet`), commande `--requeue needs_ocr ocr_review`. Non déployé : à faire lors de la migration. |
+| Collector | Image Docker : construction Playwright cassée (`libatomic1` manquant). | Corrigé en local. |
+| Collector | Deux lignées divergentes : `D:/BoursaMind/collector_pro` (production, OCR et `ocr_review`) et `workspace/Collector-Pro` (XLSX, sans OCR). | Documenté ; à réconcilier avant déploiement. |
+| BoursaMind | Texte Collector `ocr_review` rejeté, donc extraction locale en ordre visuel (BTL). | Corrigé (`m03-3`). |
+| BoursaMind | Lecteurs bloqués par le verrou du worker ; curseurs ouverts sur le catalogue. | Corrigé (WAL, vue chaude, priorité, `fetchall`/`close`). |
+| Communication | Le statut d'extraction Collector (`done`/`ocr_review`/`needs_ocr`) n'était pas interprété de la même façon des deux côtés. | Contrat aligné (`COLLECTOR_TEXT`), test d'intégration sur la sortie réelle du conteneur Collector (fixture BTL). |
+| Communication | Tunnel SSH `127.0.0.1:18481`. | Supervisé ; `/health` OK. |
 
-## 7. Comparaisons bancaires exécutées (API, 31/12/2025, individuel, TND)
+## 12. État git
 
-| | Amen Bank | BNA | Banque de Tunisie |
-|---|---|---|---|
-| Total bilan | 12 569,0 MD | 25 039,5 MD | 8 884,4 MD |
-| PNB | 590,1 MD | 1 087,1 MD | 531,7 MD |
-| Résultat net | 248,7 MD | 274,5 MD | 190,3 MD |
-| ROA | 2,04 % | 1,16 % | 2,17 % |
-| ROE | 15,16 % | 12,11 % | 13,04 % |
-| Coefficient d'exploitation | 41,13 % | 37,32 % | 33,15 % |
-| Crédits / dépôts | 86,44 % | 104,47 % | 94,65 % |
-| Coût du risque | 1,05 % | 1,40 % | 0,83 % |
-| Croissance PNB | 4,16 % | 11,38 % | 4,26 % |
+- BoursaMind : `main`, commit local `9d3413d`. Aucun secret, base ou modèle versionné.
+- Collector Pro : `codex/m03-extraction-quality`, commit local `a4ff8dc`.
+- Aucun push, aucun déploiement, aucune migration GitHub/VPS commencée.
 
-Toutes les valeurs sont VERIFIED, mêmes date, périmètre et devise. Comparaison des 13 banques : 12
-retenues, BTL exclue (`no_data`) ; métriques communes aux 12 : total actif, total passif, dépôts.
+## 13. Limites restantes
 
-## 8. RAG : précision
+- **Documents sans valeur exploitable.** 52 états et 28 rapports annuels donnent 0 observation : texte en ordre visuel de l'ancien corpus (BTL `efc`), tableaux multi-colonnes atypiques (Lloyd Vie), états IFRS d'assurance, scans sans texte (production Collector sans OCR).
+- **Identités et conflits.** 182 identités échouent et 60 conflits sont publiés. Certaines valeurs EXTRACTED sont fausses, par exemple :
+  - « chiffre d'affaires » Cellcom à l'échelle erronée ;
+  - « résultat part du groupe » SFBT.
 
-- Attribution par identité du document (`app/rag_backend/issuers.py`) : une banque citée comme
-  contrepartie ou dépositaire dans le document d'un autre émetteur n'est plus une preuve. Filiales
-  (assurance, SICAV, leasing…) exclues de l'émetteur parent.
-- Filtre période : années de la question ; un document de l'année N+1 reste admis (colonne
-  comparative N).
-- Reclassement : en-têtes génériques pénalisés, passages chiffrés favorisés pour les questions
-  financières, prose favorisée pour l'analyse de rapport ; déduplication par empreinte et par texte.
-- Réponse Qwen : tout nombre de la réponse doit figurer dans les extraits cités, sinon seuls les
-  extraits sont rendus ; abstention sans extrait admissible ; extraits traités comme données.
+  Elles sont marquées EXTRACTED et exclues des ratios, mais restent visibles dans `line_items` et `metrics`.
+- **Documentaire.** Qwen s'abstient sur 2 questions sur 3.
+- **OCR arabe** : disponible seulement dans Collector Pro local, non déployé. Tesseract local de BoursaMind sans `ara`.
+- **Latence pendant import** : pas de mesure « après » sous la même charge (aucun import depuis 14:33). La priorité agit entre deux lots d'embeddings. Un lot en cours (32 textes) n'est pas interrompu.
+- **Exposition.** Les routes `/ai/collector` gardent le niveau d'accès des autres routes `/ai/*`. Leur exposition via la passerelle client reste à décider avec la migration.
 
-| Question réelle | Résultat |
-|---|---|
-| PNB d'Attijari bank en 2025 | « 709 632 milliers de dinars », cité : état de résultat Attijari p.4 (avant : citations de contreparties) |
-| Total du bilan d'Amen Bank au 31/12/2025 | « 12 569 041 mille dinars », rapport annuel Amen p.28 |
-| Évolution du PNB de la BNA 2024-2025 | 976 → 1 087 MD, +11,4 %, rapport annuel BNA p.40/66/67 |
-| Résultat net de la STB en 2025 | 58,7 MD (part du groupe), rapport annuel STB p.77 ; confirmé par l'état consolidé (58 743 kDT, VERIFIED) |
-| PNB de la BIAT en 2031 | abstention (`insufficient_context`) |
-| Chiffre d'affaires SIAME 2024 | abstention selon la formulation ; chiffre servi par `/ai/financial/compare` (43 019 087 TND, VERIFIED) |
+## 14. Verdicts
 
-## 9. Tests fonctionnels (exécutions réelles, API locale 127.0.0.1:8765, GPU)
-
-| # | Test | Résultat |
-|---|---|---|
-| 1 | Analyse rapport BIAT 2025 | 200, 22,6 s : bilan 26 607,0 MD, PNB 1 594,8 MD, RN 385,3 MD (VERIFIED) ; ROA 1,46 %, ROE 16,77 % vs médiane 13,04 % ; extraits par thème ; narration : abstention. |
-| 2 | Analyse rapport STB 2025 (consolidé) | 200, 5,2 s : bilan 15 876,5 MD, PNB 743,4 MD, RN groupe 58,7 MD ; ROE 3,77 %, coefficient 52,09 % ; narration : abstention. |
-| 3 | Analyse rapport Amen Bank 2025 | 200, 9,7 s : 14 métriques VERIFIED, 7 ratios, position vs pairs ; narration produite et citée (voir limites). |
-| 4 | Comparaison 3 banques | 200 : tableau §7, 14 métriques et 7 ratios comparables. |
-| 5 | SIAME / SFBT | 200 (`/ai/financial/compare`, 2024) : revenus 43 019 087 vs 836 585 626 TND, VERIFIED, sources et cellules citées. |
-| 6 | Donnée inexistante | BIAT 2031 : abstention ; BTL 2025 : `no_data`. |
-| 7 | Multi-années | BNA : réponse citée 2024→2025 ; profil API PNB 976,0 → 1 087,1 MD (+11,38 %), RN 254,6 → 274,5 MD (+7,85 %). |
-| 8 | API sur le corpus Collector | `search`, `documents`, `answer`, `stats`, `status`, `coverage` : 200. |
-| 9 | Sync incrémentale | Reconcile saute les inchangés (803) et ne traite que le nouveau (173) ; événements après le curseur 42 973 traités par `sync_once` en fin de reconcile (§4). |
-| 10 | Reprise après interruption | Redémarrage du worker 10:52 : curseur et état du reconcile repris, 0 document perdu ; tests `test_collector_m03` (pipeline retry, tentatives bornées, panne réseau non imputée). |
-| 11 | Idempotence | 803 documents revalidés sans téléchargement ni embedding ; aucun chunk dupliqué (ids `{content}:{idx}-{sha}`). |
-| 12 | Recherche pendant l'import | 8 recherches concurrentes (4 fils) pendant l'import : 8/8 en 200, 5 résultats chacune, 1,3 – 4,4 s. |
-
-## 10. Performance
-
-- OCR 16 pages : 83,9 s → 16,5 s (8 workers) → 0,9 s (cache).
-- Recherche corpus unique : 0 erreur (ancien schéma par document : 10/10 en erreur), ~0,25 s hors
-  attente du verrou ; 1,3 – 6 s pendant l'import (attente du verrou du worker).
-- Réponse Qwen citée : 2,7 – 4,7 s. Analyse de rapport : 5 – 23 s.
-- `stats` : jusqu'à 47 s quand le worker embarque un gros document (verrou exclusif).
-- Construction des indicateurs bancaires : ≈ 3,5 min pour 62 documents (pendant l'import).
-
-## 11. Intégrité des données
-
-- 14/14 fichiers historiques identiques au manifeste du 2026-12-07 (dont `financial.db`, vecteurs
-  historiques, documents SIAME / SFBT / OTH).
-- Checkpoint et vecteurs du worker préservés ; aucun second worker ; aucune écriture hors des
-  bases dérivées (`collector_financials.sqlite`).
-- Sauvegardes externes : `D:\BoursaMind-backups\M03-20261209\` (plus M01, M02).
-
-## 12. Bugs corrigés (M03-FINAL)
-
-1. Blocage de 3 h : erreur réseau post-veille transformée en quarantaine → `httpx.HTTPError`
-   relancé, maintien en éveil, tunnel supervisé.
-2. Extraction sans délai effectif → processus isolé tuable, délais par phase.
-3. Échecs répétés sans borne → 3 tentatives puis isolement persistant.
-4. Attijari / contreparties : attribution par le texte → par identité du document.
-5. `rag_integration --local` : `KeyError FINANCIAL_DB_PATH` → configuration centrale.
-6. Lecteurs bloqués (`database is locked`) → catalogue en lecture seule.
-7. Prompt Qwen au-delà du contexte (HTTP 400) → budget d'extraits centré sur la question.
-8. Lecture Chroma transitoire « Error loading hnsw index » pendant une écriture → nouvelle tentative
-   sur vue fraîche.
-9. Résultat consolidé : total incluant les minoritaires pris pour le résultat du groupe → métrique
-   `net_income_group` vérifiée.
-
-## 13. Fichiers
-
-- Ajoutés : `app/rag_backend/{bank_statements,collector_api,collector_rag,issuers}.py`,
-  `app/ingestion/{collector_financials,extract_job}.py`, `scripts/collector-tunnel.ps1`,
-  `tests/{test_bank_statements,test_collector_rag,test_collector_m03}.py`,
-  `docs/pending/M03F-collector-sync-reader.patch`.
-- Modifiés : `app/ingestion/{collector_sync,document_pipeline}.py`,
-  `app/rag_backend/{financial_ocr,main}.py`, `app/vector_store.py`, `app/config.py`,
-  `app/rag/rag_integration.py`, `config/collector_sync.json`, `scripts/start-collector-watch.ps1`,
-  `README.md`, `.env.example`, tests existants.
-- Supprimés : `docs/pending/M02-deferred-collector-sync.patch` (appliqué) ; worktree temporaire M03 et
-  branche `m03` (fusionnée, jonction `storage` retirée sans toucher les données).
-- Patch différé : `M03F-collector-sync-reader.patch` retire de `collector_sync.py` l'ancien `answer`
-  (remplacé par `collector_rag`). Il est validé sur une copie isolée (26 tests) et sera appliqué à
-  un arrêt propre du worker, car le processus d'extraction du worker réimporte ce fichier.
-
-## 14. État git
-
-`main` uniquement, commits locaux (dernier : `52ee049`). `.gitignore` couvre `.venv`, `.env*`,
-`storage/`, `.sync4-*`, bases SQLite, modèles et journaux. Aucun secret, modèle ou base active
-versionné. Aucun push.
-
-## 15. Verdicts
-
-- **M03 : PASS.** Blocage d'extraction traité et prouvé, API intégrée, intelligence bancaire
-  vérifiée, précision RAG démontrée sur des questions réelles, 12 tests fonctionnels exécutés.
-- **SYNC.4 : PARTIAL** tant que le reconcile n'est pas terminé et que les événements postérieurs
-  au curseur 42 973 ne sont pas traités. Aucun défaut ouvert ; c'est une question de durée.
-
-## 16. Limites restantes
-
-- BTL : états uniquement en arabe, chiffres illisibles à l'extraction → pas d'indicateurs.
-- STB individuel 2025 et UBCI 2025 : pas d'identité vérifiable (document absent ou lignes
-  illisibles) → chiffres EXTRACTED seulement, exclus des ratios.
-- Narration d'analyse : Qwen s'abstient souvent (BIAT, STB). Sur Amen, il a repris l'actif net
-  d'une SICAV gérée par la banque, malgré la consigne. La partie chiffrée de l'analyse est
-  déterministe et vérifiée ; la narration est indicative.
-- Latence lecteur liée au verrou exclusif du worker pendant les gros embeddings (jusqu'à ~47 s).
-- Les routes `/ai/collector` suivent le niveau d'accès des autres routes `/ai/*` (usage local). Leur
-  exposition à BoursaMind Platform via la passerelle `/api/v1` (scopes clients) reste à décider avec
-  le plan de migration.
-- Patch `M03F-collector-sync-reader` à appliquer au prochain arrêt propre du worker.
+- **M03 : PASS.** Moteur multi-secteur vérifié par identités comptables, arabe BTL résolu, réponses chiffrées déterministes (36/38 contre 13/38), API complète, incohérences publiées, tests verts.
+- **SYNC.4 : PASS.**
+  - Réconciliation terminée sans redémarrer l'import.
+  - Événements postérieurs traités (42 973 → 44 777).
+  - Patch différé appliqué à un arrêt propre.
+  - Reprise, idempotence et absence de worker concurrent vérifiées.
+  - Aucun document bloquant.
