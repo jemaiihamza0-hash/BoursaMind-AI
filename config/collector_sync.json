@@ -13,7 +13,7 @@
       "csv",
       "xlsx"
     ],
-    "max_bytes": 20971520,
+    "max_bytes": 67108864,
     "excluded_extraction_statuses": [
       "failed",
       "empty",
