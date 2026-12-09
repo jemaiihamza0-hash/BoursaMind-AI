@@ -42,9 +42,15 @@ def embed_texts(http, texts, base="http://127.0.0.1:11434"):
 # chunk to its immutable content key (the former per-document collection name).
 CORPUS = "collector-corpus"
 # Bump when extraction changes, so deterministic quarantines are retried once.
-PIPELINE = "m03-1"
+PIPELINE = "m03-2"
 DETERMINISTIC = {"extraction_failed", "extraction_incomplete", "insufficient_text",
-                 "ocr_timeout", "ocr_failed"}
+                 "ocr_timeout", "ocr_failed", "extraction_timeout", "extraction_crashed",
+                 "processing_failed"}
+# Phase budgets (seconds). No single document may hold the pipeline longer than these.
+EXTRACT_TIMEOUT = int(os.getenv("BOURSAMIND_EXTRACT_TIMEOUT", "900"))
+DOWNLOAD_TIMEOUT = int(os.getenv("BOURSAMIND_DOWNLOAD_TIMEOUT", "600"))
+# A document whose processing fails this many times (outside service outages) is isolated.
+MAX_ATTEMPTS = int(os.getenv("BOURSAMIND_MAX_ATTEMPTS", "3"))
 # A PDF is published when at least this share of its pages carries text; the
 # rest must be genuinely blank after native extraction and OCR.
 MIN_TEXT_PAGES = 0.5
@@ -130,12 +136,17 @@ def extract(kind, raw, ocr_cache=None, workers=1):
 
 class CollectorSync:
     def __init__(self, catalog, vectors, collector, http, config, embed, ocr_cache=None, ocr_workers=1,
-                 lock=nullcontext, reopen=None):
+                 lock=nullcontext, reopen=None, isolate=False, healthy=lambda: True):
         self.catalog, self.vectors, self.collector = catalog, vectors, collector
         self.http, self.config, self.embed = http, config, embed
         self.ocr_cache, self.ocr_workers = ocr_cache, ocr_workers
         # lock(): inter-process store lock; reopen(): fresh client for readers (see vector_store).
         self.lock, self.reopen = lock, reopen
+        # isolate: run local extraction in a killable child process (the worker sets it).
+        self.isolate = isolate
+        # healthy(): local services (Ollama) reachable; failures during an outage are not
+        # held against the document being processed (self.current).
+        self.healthy, self.current = healthy, None
         self._corpus = None
         self.scope = digest(collector.encode())
         self.metrics = {"downloaded": 0, "cleaned": 0, "indexed": 0,
@@ -184,6 +195,32 @@ class CollectorSync:
                 scope TEXT, document TEXT, version TEXT, pipeline TEXT NOT NULL,
                 status TEXT NOT NULL, detail TEXT, seconds REAL, at TEXT NOT NULL,
                 PRIMARY KEY(scope, document))""")
+            # Failed processing attempts, committed outside the batch that rolled back.
+            db.execute("""CREATE TABLE IF NOT EXISTS collector_failures (
+                scope TEXT, document TEXT, version TEXT, count INTEGER NOT NULL,
+                last_error TEXT, at TEXT NOT NULL, PRIMARY KEY(scope, document))""")
+
+    def note_failure(self, exc):
+        """Count a failed attempt for the document in progress; service outages do not count."""
+        if self.current is None:
+            return None
+        ident, version = self.current
+        self.current = None
+        outage = (isinstance(exc, httpx.TransportError)
+                  or isinstance(exc, httpx.HTTPStatusError)
+                  and (exc.response.status_code >= 500 or exc.response.status_code == 429)
+                  or not self.healthy())
+        if outage:
+            return None
+        error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        with self.catalog.connect() as db:
+            row = db.execute("""SELECT version,count FROM collector_failures
+                WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()
+            count = row[1] + 1 if row and row[0] == version else 1
+            db.execute("INSERT OR REPLACE INTO collector_failures VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)",
+                       (self.scope, ident, version, count, error))
+        self.progress("document_failed", document=ident, attempt=count, error=error)
+        return count
 
     @contextmanager
     def reading(self):
@@ -358,10 +395,13 @@ class CollectorSync:
                 return None
             response.raise_for_status()
             payload = bytearray()
+            deadline = time.monotonic() + DOWNLOAD_TIMEOUT
             for block in response.iter_bytes(65536):
                 payload.extend(block)
                 if len(payload) > 20 * 1024 * 1024:
                     return None
+                if time.monotonic() > deadline:
+                    raise RuntimeError("text_download_timeout")
         if expected and digest(payload) != expected:
             return None
         try:
@@ -391,7 +431,7 @@ class CollectorSync:
                   for page in pages]
         missing = [page["page"] for page in result if not page["text"].strip() and "page" in page]
         if meta["kind"] == "pdf" and missing:
-            local = {page["page"]: page for page in pdf_pages(raw, self.ocr_cache, self.ocr_workers, set(missing))}
+            local = {page["page"]: page for page in self.local_extract("pdf", raw, set(missing))}
             result = [local.get(page.get("page"), page) if not page["text"].strip() else page
                       for page in result]
             require_text_pages(result)
@@ -405,19 +445,21 @@ class CollectorSync:
                               params={"version_id": meta["version_id"]}) as response:
             response.raise_for_status()
             raw = bytearray()
+            deadline = time.monotonic() + DOWNLOAD_TIMEOUT
             for block in response.iter_bytes(65536):
                 raw.extend(block)
                 if len(raw) > meta["size"]:
                     raise Quarantine("size_mismatch")
+                if time.monotonic() > deadline:
+                    raise RuntimeError("download_timeout")
         if len(raw) != meta["size"] or digest(raw) != meta["sha256"]:
             raise Quarantine("original_integrity")
         self.progress("download_complete", document=meta["id"], bytes=len(raw))
         started = time.perf_counter()
         try:
-            pages = (self.extracted_pages(meta, path, raw)
-                     or extract(meta["kind"], raw, self.ocr_cache, self.ocr_workers))
-        except Quarantine:
-            raise
+            pages = self.extracted_pages(meta, path, raw) or self.local_extract(meta["kind"], raw)
+        except (Quarantine, httpx.HTTPError):
+            raise  # a network failure is retried, never blamed on the document
         except subprocess.TimeoutExpired as exc:
             # A page that local OCR cannot read in time isolates this document only.
             raise Quarantine("ocr_timeout", {"timeout": exc.timeout}) from exc
@@ -470,6 +512,20 @@ class CollectorSync:
             raise RuntimeError("staging_count_mismatch")
         self.last_stage["embed_seconds"] = round(time.perf_counter() - started, 2)
         return name
+
+    def local_extract(self, kind, raw, only_pages=None):
+        """Local native/OCR extraction; isolated in a child process with a global deadline."""
+        if not self.isolate:
+            if only_pages is not None:
+                return pdf_pages(raw, self.ocr_cache, self.ocr_workers, only_pages)
+            return extract(kind, raw, self.ocr_cache, self.ocr_workers)
+        from app.ingestion.extract_job import ExtractionIsolated, run_isolated
+
+        try:
+            return run_isolated(kind, raw, ocr_cache=self.ocr_cache, workers=self.ocr_workers,
+                                only_pages=only_pages, timeout=EXTRACT_TIMEOUT)
+        except ExtractionIsolated as exc:
+            raise Quarantine(*exc.args) from None
 
     def corpus(self):
         if self._corpus is None:
@@ -574,6 +630,11 @@ class CollectorSync:
             if skipped:
                 status, collection = skipped
             elif self.rule(meta) and version:
+                failed = db.execute("""SELECT count,last_error FROM collector_failures
+                    WHERE scope=? AND document=? AND version=?""", (self.scope, ident, version)).fetchone()
+                if failed and failed[0] >= MAX_ATTEMPTS:
+                    raise Quarantine("processing_failed", {"attempts": failed[0], "last_error": failed[1]})
+                self.current = (ident, version)
                 collection = self.stage(meta, path)
                 latest = self.get(path)
                 if (latest["version_id"] != upstream_version
@@ -583,6 +644,8 @@ class CollectorSync:
                 status = "published"
                 db.execute("INSERT OR REPLACE INTO collector_versions VALUES (?,?,?,?,?)",
                            (self.scope, ident, version, collection, json.dumps(meta)))
+                db.execute("DELETE FROM collector_failures WHERE scope=? AND document=?",
+                           (self.scope, ident))
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code not in {404, 410}:
                 raise
@@ -593,6 +656,7 @@ class CollectorSync:
         except Quarantine as exc:
             status = "quarantined:" + exc.args[0]
             detail = exc.args[1] if len(exc.args) > 1 else None
+        self.current = None
         db.execute("INSERT OR REPLACE INTO collector_documents VALUES (?,?,?,?,?,?)",
                    (self.scope, ident, version, status, collection, json.dumps(meta)))
         if not skipped and status != "withdrawn":
@@ -848,6 +912,24 @@ async def answer(question, hits):
             "citations": citations}
 
 
+def keep_awake(active):
+    """Ask Windows not to sleep while the worker runs (an import interrupted by sleep loses its
+    network connections). Display and lid policies are unaffected."""
+    if os.name != "nt":
+        return
+    import ctypes
+
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if active else 0))
+
+
+def service_up(http, base):
+    try:
+        return http.get(f"{base.rstrip('/')}/api/tags", timeout=5).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["inventory", "sync", "status", "watch", "reconcile", "search",
@@ -902,7 +984,8 @@ def main():
                              args.collector.rstrip("/"), collector, json.loads(args.config.read_text(encoding="utf-8")),
                              lambda texts: embed_texts(ollama, texts, BASE),
                              ocr_cache=root / "ocr_cache", ocr_workers=OCR_WORKERS,
-                             lock=lambda: store_lock(root / "vectors"),
+                             lock=lambda: store_lock(root / "vectors"), isolate=True,
+                             healthy=lambda: service_up(ollama, BASE),
                              reopen=lambda: open_persistent_client(root / "vectors", fresh=True))
         if reading:
             hits = sync.search(args.question)
@@ -913,13 +996,16 @@ def main():
                 parser.error("--document and --version are required")
             sync.restore(args.document, args.version)
         elif args.operation == "watch":
+            keep_awake(True)
             try:
                 while True:
                     try:
                         sync.reconcile(args.batch_size)
                         sync.sync_once()
-                    except (httpx.HTTPError, RuntimeError, ValueError, OSError) as exc:
-                        sync.progress("watch_error", error=type(exc).__name__)
+                    except Exception as exc:  # no single failure may stop the worker
+                        attempt = sync.note_failure(exc)
+                        sync.progress("watch_error", error=type(exc).__name__,
+                                      message=str(exc)[:200], document_attempt=attempt)
                         with sync.catalog.connect() as db:
                             db.execute("""INSERT INTO collector_sync_status(scope,last_error)
                                 VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET
@@ -929,6 +1015,8 @@ def main():
                     time.sleep(args.interval)
             except KeyboardInterrupt:
                 return
+            finally:
+                keep_awake(False)
         elif args.operation == "reconcile":
             if not 1 <= args.batch_size <= 100:
                 parser.error("--batch-size must be between 1 and 100")

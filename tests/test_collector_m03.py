@@ -256,3 +256,51 @@ def test_answer_drops_citations_about_another_issuer(monkeypatch):
     result = asyncio.run(collector_sync.answer("Quel est le PNB de la BNA en 2025 ?", [biat, bna]))
     assert result["citations"] == [bna]
     assert collector_sync.issuer_terms("Total du bilan d'Amen Bank et de la BIAT en TND") == {"amen", "biat"}
+
+
+def test_isolated_extraction_matches_direct_and_is_killed_past_its_deadline(tmp_path):
+    from app.ingestion.extract_job import ExtractionIsolated, run_isolated
+
+    raw = pdf_bytes(["Rapport annuel 2025 de la banque " * 20, "Bilan consolide " * 20])
+    assert run_isolated("pdf", raw, timeout=120) == collector_sync.extract("pdf", raw)
+    with pytest.raises(ExtractionIsolated) as caught:
+        run_isolated("pdf", raw, timeout=0.05)
+    assert caught.value.args == ("extraction_timeout", {"seconds": 0.05})
+
+
+def test_network_failure_during_extraction_is_retried_not_quarantined(world):
+    api, sync = world
+    raw = pdf_bytes(["Texte natif du rapport " * 10])
+    api.add("doc", raw, pages=[{"page": 1, "text": "Texte Collector " * 10}])
+    sync.inventory()
+    original = api.__call__
+
+    def broken(request):
+        if request.url.path.endswith("/text"):
+            raise httpx.ConnectError("tunnel closed")
+        return original(request)
+
+    sync.http._transport = httpx.MockTransport(broken)
+    with pytest.raises(httpx.ConnectError):
+        sync.reconcile()
+    assert sync.note_failure(httpx.ConnectError("tunnel closed")) is None  # outage: not counted
+    assert statuses(sync) == {}
+    sync.http._transport = httpx.MockTransport(original)
+    sync.reconcile()
+    assert statuses(sync) == {"doc": "published"}
+
+
+def test_repeated_processing_failure_is_isolated_after_bounded_attempts(world, monkeypatch):
+    api, sync = world
+    api.add("doc", b"A documentary text long enough to be indexed by the corpus.", kind="txt")
+    sync.inventory()
+    sync.embed = lambda texts: (_ for _ in ()).throw(RuntimeError("embedding model crashed"))
+    for attempt in range(1, collector_sync.MAX_ATTEMPTS + 1):
+        with pytest.raises(RuntimeError):
+            sync.reconcile()
+        assert sync.note_failure(RuntimeError("embedding model crashed")) == attempt
+    sync.reconcile()  # the pipeline moves on: the document is isolated persistently
+    assert statuses(sync) == {"doc": "quarantined:processing_failed"}
+    with sync.catalog.connect() as db:
+        detail = json.loads(db.execute("SELECT detail FROM collector_attempts").fetchone()[0])
+    assert detail["quarantine"]["attempts"] == collector_sync.MAX_ATTEMPTS
