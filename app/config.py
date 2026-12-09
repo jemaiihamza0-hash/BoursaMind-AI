@@ -39,3 +39,8 @@ VECTOR_ROOT = configured_path(
     "BOURSAMIND_VECTOR_ROOT",
     STORAGE_ROOT / "vectorstore",
 )
+
+COLLECTOR_ROOT = configured_path(
+    "BOURSAMIND_COLLECTOR_ROOT",
+    PROJECT_ROOT / ".sync4-final-20261208",
+)

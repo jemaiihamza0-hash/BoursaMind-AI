@@ -47,6 +47,21 @@ Variables : voir `.env.example`. Ollama doit servir `qwen3-embedding:0.6b` et `q
 - Un seul worker écrit ; `status`, `search` et `answer` lisent le catalogue en lecture seule et le
   corpus sous verrou, avec une vue fraîche : ils restent utilisables pendant un import.
 
+## Corpus Collector dans l'API (`/ai/collector`, Swagger : `/docs`)
+
+- `status`, `stats`, `issuers`, `documents` (société / période), `search` (filtres émetteur et période,
+  reclassement, déduplication), `answer` (Qwen local, citations vérifiées, abstention),
+  `banks/{code}/financials`, `banks/compare`, `banks/coverage`, `reports/analyze`.
+- Émetteur d'un document = son identité (nom de fichier, titre, domaine), jamais une mention dans le
+  texte : une banque citée comme contrepartie n'est pas une preuve la concernant.
+- Une réponse ne peut citer que des chiffres présents dans ses extraits ; sinon seuls les extraits
+  sont rendus. Sans extrait admissible : `insufficient_context`.
+- Indicateurs bancaires : `python -m app.ingestion.collector_financials build` lit les états
+  financiers publiés (normes BCT / NCT 21) et écrit `<root>/collector_financials.sqlite` (jamais
+  `financial.db`). Un chiffre est `VERIFIED` quand les identités comptables (bilan, PNB, chaîne du
+  résultat, part du groupe) tiennent exactement ; les ratios n'utilisent que des chiffres `VERIFIED`.
+  Comparaisons : même date d'arrêté, même périmètre (individuel / consolidé), en TND.
+
 ## Commandes
 
 ```powershell
@@ -59,6 +74,9 @@ scripts\start-collector-watch.ps1
 
 # Migration d'un ancien magasin (une collection par document) vers le corpus unique, worker arrêté
 .venv\Scripts\python.exe -m app.ingestion.collector_sync consolidate --prune --collector ... --root ... --config ...
+
+# Indicateurs bancaires dérivés du corpus (après une synchronisation)
+.venv\Scripts\python.exe -m app.ingestion.collector_financials build
 
 # Analyse locale
 scripts\run-local.ps1 --help

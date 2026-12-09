@@ -12,6 +12,7 @@ from .control_api import ROOT, router as control_router
 from .control_session import router as session_router
 from .client_admin import router as client_admin_router
 from .client_gateway import router as client_gateway_router
+from .collector_api import router as collector_router
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -28,6 +29,7 @@ app.include_router(control_router)
 app.include_router(create_ingestion_router(ingestion_authorization({"administrator"})))
 app.include_router(client_admin_router)
 app.include_router(client_gateway_router)
+app.include_router(collector_router)
 
 
 @app.exception_handler(RequestValidationError)
