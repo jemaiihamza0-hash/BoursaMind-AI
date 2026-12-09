@@ -10,7 +10,7 @@ API FastAPI. Aucun scraping interne : la collecte relève exclusivement de Colle
 ```
 app/
   config.py            configuration centrale (chemins, surchargeables par variables d'env.)
-  vector_store.py      point d'entrée unique ChromaDB (corrige la limite d'index HNSW sous Windows)
+  vector_store.py      point d'entrée unique ChromaDB + verrou inter-processus des magasins
   ingestion/           collector_sync (watch/reconcile/search), pipeline documents, OCR, catalogue
   rag_backend/         API FastAPI, extraction/validation financière, client Ollama, retrieval
   rag/                 intégration RAG, retrieval hybride
@@ -36,11 +36,29 @@ py -3.13 -m venv .venv
 
 Variables : voir `.env.example`. Ollama doit servir `qwen3-embedding:0.6b` et `qwen3.5:9b-q4_K_M`.
 
+## Synchronisation Collector Pro
+
+- Texte extrait par Collector Pro utilisé en priorité ; OCR local (Tesseract) seulement pour les
+  pages sans texte exploitable, en parallèle borné (`BOURSAMIND_OCR_WORKERS`), avec cache persistant
+  `<root>/ocr_cache` par empreinte de contenu et page.
+- Une seule collection Chroma `collector-corpus` ; chaque chunk porte sa clé de contenu `content`.
+- Les versions déjà publiées et les quarantaines déterministes (même pipeline) ne sont pas retraitées ;
+  `collector_attempts` journalise chaque tentative (méthodes, durées, motif de quarantaine).
+- Un seul worker écrit ; `status`, `search` et `answer` lisent le catalogue en lecture seule et le
+  corpus sous verrou, avec une vue fraîche : ils restent utilisables pendant un import.
+
 ## Commandes
 
 ```powershell
 # Watch Collector (clé demandée de façon masquée, un seul worker autorisé)
 scripts\start-collector-watch.ps1
+
+# Recherche / réponse citée sur le corpus Collector (pendant ou hors import)
+.venv\Scripts\python.exe -m app.ingestion.collector_sync answer --question "..." `
+    --collector http://127.0.0.1:18481 --root .sync4-final-20261208 --config config\collector_sync.json
+
+# Migration d'un ancien magasin (une collection par document) vers le corpus unique, worker arrêté
+.venv\Scripts\python.exe -m app.ingestion.collector_sync consolidate --prune --collector ... --root ... --config ...
 
 # Analyse locale
 scripts\run-local.ps1 --help
