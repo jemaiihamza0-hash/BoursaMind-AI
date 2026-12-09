@@ -751,19 +751,25 @@ class CollectorSync:
                 corpus = vectors.get_collection(CORPUS)
             except NotFoundError:
                 return []
-            result = corpus.query(query_embeddings=query, n_results=limit * 4,
-                                  where={"content": {"$in": sorted(published)}})
-        hits, seen = [], set()
-        for distance, text, chunk in zip(result["distances"][0], result["documents"][0],
-                                         result["metadatas"][0]):
-            meta = published[chunk["content"]]
-            if chunk["chunk_sha256"] in seen:
-                continue  # identical passages published under several documents
-            seen.add(chunk["chunk_sha256"])
-            hits.append({"distance": distance, "text": text, "source": meta["url"],
-                         "version": meta["version_id"], "sha256": meta["sha256"],
-                         "document": meta["id"], "title": meta.get("title"), **chunk})
-        return hits[:limit]
+            # Identical passages published under several documents count once; widen the
+            # query until `limit` distinct passages are found or the candidates run out.
+            size = limit * 4
+            while True:
+                result = corpus.query(query_embeddings=query, n_results=size,
+                                      where={"content": {"$in": sorted(published)}})
+                hits, seen = [], set()
+                for distance, text, chunk in zip(result["distances"][0], result["documents"][0],
+                                                 result["metadatas"][0]):
+                    if chunk["chunk_sha256"] in seen:
+                        continue
+                    seen.add(chunk["chunk_sha256"])
+                    meta = published[chunk["content"]]
+                    hits.append({"distance": distance, "text": text, "source": meta["url"],
+                                 "version": meta["version_id"], "sha256": meta["sha256"],
+                                 "document": meta["id"], "title": meta.get("title"), **chunk})
+                if len(hits) >= limit or len(result["ids"][0]) < size or size >= 400:
+                    return hits[:limit]
+                size *= 4
 
 
 async def answer(question, hits):
