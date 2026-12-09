@@ -2,7 +2,7 @@
 # The reader key is taken from COLLECTOR_READER_API_KEY if already set, otherwise asked without echo.
 # It is passed only to the worker's environment: never printed, never written to disk.
 param(
-    [string]$Root = ".sync4-final-20261208",
+    [string]$Root = "",  # vide = BOURSAMIND_COLLECTOR_ROOT (.env) ou storage/corpus
     [string]$Collector = "http://127.0.0.1:18481",
     [int]$Interval = 60,
     [int]$BatchSize = 5
@@ -11,6 +11,7 @@ $ErrorActionPreference = "Stop"
 $project = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $project ".venv\Scripts\python.exe"
 Set-Location $project
+if (-not $Root) { $Root = & $python -c "from app.config import COLLECTOR_ROOT; print(COLLECTOR_ROOT)" }
 
 $running = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
     Where-Object { $_.CommandLine -match "app\.ingestion\.collector_sync\s+watch" }

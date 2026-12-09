@@ -256,3 +256,13 @@ def test_existing_store_is_migrated_additively(tmp_path, monkeypatch):
     assert principal["kind"] == "external"
     with keys.connect() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == keys.VERSION
+
+
+def test_published_contract_matches_the_application():
+    """docs/openapi.json is the contract given to consumers (M05): regenerate it with the app."""
+    from pathlib import Path
+
+    published = json.loads((Path(__file__).parents[1] / "docs" / "openapi.json").read_text(encoding="utf-8"))
+    spec = json.loads(json.dumps(create_app().openapi()))
+    assert published == spec
+    assert all(op["security"] for ops in spec["paths"].values() for op in ops.values())

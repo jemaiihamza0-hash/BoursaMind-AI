@@ -1,0 +1,16 @@
+.git
+.venv*
+.env
+.env.*
+storage
+.sync4-*
+.mission*
+.rag-sync*
+models
+data
+docs
+tests
+**/__pycache__
+*.sqlite*
+*.db*
+*.log

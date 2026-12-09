@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
@@ -32,6 +33,23 @@ def failure(request: Request, status: int, message: str, headers=None, extra=Non
     if request.url.path.startswith("/api/v1/"):
         body["quota_consumed"] = bool(usage)
     return JSONResponse(body | (extra or {}), status_code=status, headers=headers)
+
+
+def contract(app: FastAPI):
+    """The OpenAPI document with its credentials: an API key (Bearer) on /api/v1; on /admin an
+    admin key, or the /control session cookie with its X-CSRF-Token header on changes."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    spec = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+    spec.setdefault("components", {})["securitySchemes"] = {
+        "apiKey": {"type": "http", "scheme": "bearer", "bearerFormat": "bm9_<id>.<secret>"},
+        "adminSession": {"type": "apiKey", "in": "cookie", "name": "bm_session"}}
+    for path, operations in spec["paths"].items():
+        for operation in operations.values():
+            operation["security"] = ([{"apiKey": []}, {"adminSession": []}] if path.startswith("/admin")
+                                     else [{"apiKey": []}])
+    app.openapi_schema = spec
+    return spec
 
 
 def create_app() -> FastAPI:
@@ -78,6 +96,7 @@ def create_app() -> FastAPI:
                            allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"],
                            expose_headers=["X-Request-ID", "Retry-After"], max_age=600)
     app.add_middleware(Guard)
+    app.openapi = lambda: contract(app)
     return app
 
 

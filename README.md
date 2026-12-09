@@ -1,95 +1,90 @@
 # BoursaMind AI
 
-Moteur d'intelligence financière local (BVMT / Tunisie) : consommation du corpus Collector Pro,
-synchronisation incrémentale, extraction et analyse financière, ratios, comparaisons
-banques/sociétés et sectorielles, RAG (embeddings Qwen via Ollama), réponses Qwen avec citations,
-API FastAPI. Aucun scraping interne : la collecte relève exclusivement de Collector Pro.
+Moteur d'intelligence financière (BVMT / Tunisie) au-dessus du corpus de Collector Pro :
+synchronisation incrémentale (texte Collector d'abord), recherche documentaire, extraction des états
+financiers, indicateurs, ratios, comparaisons et analyses sectorielles calculés en Decimal, réponses
+citées (le moteur calcule, le modèle local explique), API sécurisée et console d'administration.
+Aucun scraping : la collecte relève exclusivement de Collector Pro. Aucun service IA payant.
 
-## Structure
+## Architecture (une seule)
 
 ```
 app/
-  config.py            configuration centrale (chemins, surchargeables par variables d'env.)
-  vector_store.py      point d'entrée unique ChromaDB + verrou inter-processus des magasins
-  ingestion/           collector_sync (watch/reconcile/search), pipeline documents, OCR, catalogue
-  rag_backend/         API FastAPI, extraction/validation financière, client Ollama, retrieval
-  rag/                 intégration RAG, retrieval hybride
-  ai/                  analyse hybride, évaluation
-  evidence/            garde-fou de preuves (citations)
-  data/                construction des jeux d'entraînement
-data/training/         jeux d'entraînement versionnés (zips V1–V3, snapshot RAG brut)
-docs/missions/         rapports de mission ; docs/pending/ patchs différés ; docs/integrity/ manifestes
-scripts/               run-local.ps1, start-collector-watch.ps1
-storage/               bases et vecteurs (ignoré par git)
-tests/                 suite pytest
+  config.py              configuration (.env + variables d'environnement), chemins, réseau, modèles
+  llm.py                 client Ollama (génération bornée en concurrence, désactivable)
+  issuers.py             registre des émetteurs (config/issuers.json), identité des documents
+  services.py            services partagés par l'API (corpus, moteur financier, rapports)
+  evaluation.py          banc d'évaluation des réponses (tests/fixtures/collector_qa_eval.json)
+  ingestion/             collector_sync (worker unique), catalogue, découpage, OCR local de secours
+  retrieval/             corpus Collector (recherche, réponses citées), magasin Chroma sous verrou
+  engine/                états financiers (statements), base financière (store), réponses chiffrées
+  api/                   FastAPI : /api/v1 (public), /admin, clés et quotas, sécurité
+  control/               console /control (HTML/JS statiques, session admin)
+config/                  concepts financiers, émetteurs, synchronisation Collector
+scripts/                 démarrage worker / API / tunnel (PowerShell et sh)
+docs/                    rapports de mission, contrat OpenAPI
+storage/                 données (ignoré par git) : corpus/, databases/client_api.sqlite, lac
+tests/                   suite pytest (dont schémas du contrat Platform v1)
 ```
 
-## Environnement
+## Installation
 
-Environnement officiel unique : `.venv` (Python 3.13).
-
-```powershell
-py -3.13 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m pytest -q
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt     # Windows : .venv\Scripts\python.exe
+.venv/bin/python -m pytest -q
 ```
 
-Variables : voir `.env.example`. Ollama doit servir `qwen3-embedding:0.6b` et `qwen3.5:9b-q4_K_M`.
+Configuration : copier `.env.example` vers `.env` (jamais versionné). Ollama doit servir
+`qwen3-embedding:0.6b` (indispensable) et le modèle de génération (`OLLAMA_CHAT_MODEL`), ou
+`BOURSAMIND_GENERATION=off` pour un mode extractif sans LLM. OCR de secours : Tesseract avec `fra` et
+`eng` (`TESSDATA_PREFIX` ou `/usr/share/tesseract-ocr/*/tessdata`).
 
 ## Synchronisation Collector Pro
 
-- Texte extrait par Collector Pro utilisé en priorité ; OCR local (Tesseract) seulement pour les
-  pages sans texte exploitable, en parallèle borné (`BOURSAMIND_OCR_WORKERS`), avec cache persistant
-  `<root>/ocr_cache` par empreinte de contenu et page.
-- Une seule collection Chroma `collector-corpus` ; chaque chunk porte sa clé de contenu `content`.
-- Les versions déjà publiées et les quarantaines déterministes (même pipeline) ne sont pas retraitées ;
-  `collector_attempts` journalise chaque tentative (méthodes, durées, motif de quarantaine).
-- Un seul worker écrit ; `status`, `search` et `answer` lisent le catalogue en lecture seule et le
-  corpus sous verrou, avec une vue fraîche : ils restent utilisables pendant un import.
+- Un seul worker écrit (`watch`) ; l'API lit le catalogue en lecture seule et le corpus sous verrou.
+- Texte Collector d'abord : une version `pending`/`processing` est attendue (événement
+  `document.extracted`) jusqu'à `BOURSAMIND_EXTRACTION_WAIT` ; l'original n'est téléchargé que pour
+  l'OCR des seules pages illisibles ou en repli justifié (`source`, `fallback_reason` journalisés).
+- File persistante : curseur d'événements durable, tentatives et quarantaines journalisées, reprise
+  après arrêt ; demandes de retraitement déposées par `/admin` dans `<racine>/requests`.
+- Après chaque passe qui publie, la base financière est reconstruite (au plus toutes les
+  `BOURSAMIND_FINANCIALS_INTERVAL` s), l'ancienne étant conservée en `.previous.sqlite`.
 
-## Corpus Collector dans l'API (`/ai/collector`, Swagger : `/docs`)
+## API
 
-- `status`, `stats`, `issuers`, `documents` (société / période), `search` (filtres émetteur et période,
-  reclassement, déduplication), `answer`, `financials/coverage`, `financials/{code}` (indicateurs et
-  ratios), `financials/{code}/history`, `financials/{code}/statements` (toutes les lignes imprimées),
-  `financials/compare`, `financials/search` (recherche dans les lignes des états),
-  `financials/inconsistencies`, `sectors/{secteur}`, `reports/analyze`.
-- Émetteur d'un document = son identité (nom de fichier, titre, domaine), jamais une mention dans le
-  texte : une banque citée comme contrepartie n'est pas une preuve la concernant. Registre :
-  `config/issuers.json` ; un émetteur non enregistré garde le radical du nom de ses états financiers.
-- `answer` : une question chiffrée (émetteur + indicateur, FR/AR/EN) est servie par le moteur
-  financier (valeur imprimée, statut, document, page, ligne citée ; ratios, évolutions et classements
-  calculés en Decimal) ; sinon Qwen local répond sur extraits et ne peut citer que des chiffres présents
-  dans ses extraits. Sans extrait admissible : `insufficient_context`.
-- Moteur financier multi-secteur : `python -m app.ingestion.collector_financials build` lit les états
-  financiers et rapports annuels publiés (banques BCT, assurances, leasing, sociétés NCT ; français et
-  arabe) et écrit `<root>/collector_financials.sqlite` (jamais `financial.db`) : observations, toutes
-  les lignes imprimées (`line_items`), documents et contrôles. Concepts, synonymes FR/AR/EN, profils
-  sectoriels et identités : `config/financial_concepts.json` (extensible sans code). Un chiffre est
-  `VERIFIED` quand les identités comptables tiennent exactement ; les ratios n'utilisent que des
-  chiffres `VERIFIED` ; les désaccords entre documents sont signalés (`conflict` / `discrepancy`).
-  Comparaisons : même date d'arrêté, même périmètre (individuel / consolidé), en TND.
-- Évaluation : `python -m app.rag_backend.collector_eval` (jeu `tests/fixtures/collector_qa_eval.json`).
+- `/api/v1` (clé `Authorization: Bearer bm9_…`, scopes et quotas par client) : `answer`, `search`,
+  `documents`, `issuers`, `financials/*` (couverture, indicateurs, historique, états, recherche dans
+  les lignes, comparaisons, incohérences), `sectors/{secteur}`, `reports/analyze`, `stats`, `status`,
+  et le contrat Platform v1 `rag/query`, `financial/analyze`. Contrat : `docs/openapi.json`.
+- `/admin` et `/control` : clé de type `admin`, session HttpOnly + jeton CSRF, réseau interne seulement.
+- HTTP accepté seulement depuis `BOURSAMIND_INTERNAL_NETWORKS` ; ailleurs HTTPS (proxy TLS déclaré
+  dans `BOURSAMIND_TRUSTED_PROXIES`).
+- Moteur financier : un chiffre est `VERIFIED` quand les identités comptables tiennent exactement ;
+  ratios et comparaisons n'utilisent que des chiffres `VERIFIED`, même date d'arrêté et même périmètre ;
+  les désaccords entre documents sont signalés (`conflict` / `discrepancy`), jamais tranchés en silence.
 
 ## Commandes
 
-```powershell
-# Watch Collector (clé demandée de façon masquée, un seul worker autorisé)
-scripts\start-collector-watch.ps1
+```sh
+# Clés : migration, client admin (clé affichée une seule fois), liste sans secret
+python -m app.api.keys migrate
+python -m app.api.keys create-client --name console --owner exploitation --kind admin
+python -m app.api.keys list
 
-# Recherche / réponse citée sur le corpus Collector (pendant ou hors import)
-.venv\Scripts\python.exe -m app.ingestion.collector_sync answer --question "..." `
-    --collector http://127.0.0.1:18481 --root .sync4-final-20261208 --config config\collector_sync.json
+# Worker (clé Collector demandée sans écho, jamais écrite)
+scripts/start-collector-watch.sh          # Windows : scripts\start-collector-watch.ps1
 
-# Migration d'un ancien magasin (une collection par document) vers le corpus unique, worker arrêté
-.venv\Scripts\python.exe -m app.ingestion.collector_sync consolidate --prune --collector ... --root ... --config ...
+# API (http://127.0.0.1:8001, console /control, Swagger /docs)
+scripts/serve-api.sh
 
-# Indicateurs bancaires dérivés du corpus (après une synchronisation)
-.venv\Scripts\python.exe -m app.ingestion.collector_financials build
+# Base financière (lecture du corpus, écrit <racine>/collector_financials.sqlite)
+python -m app.engine.store build
 
-# Analyse locale
-scripts\run-local.ps1 --help
-
-# API
-.venv\Scripts\python.exe -m uvicorn app.rag_backend.main:app --host 127.0.0.1 --port 8001
+# Évaluation des réponses
+python -m app.evaluation --mode answer --out eval.json
 ```
+
+Image Docker préparatoire : `Dockerfile`, `docker-compose.example.yml` (le déploiement relève de
+missions ultérieures ; dans un conteneur, `COLLECTOR_URL` et `COLLECTOR_INTERNAL_HTTP=1` désignent
+Collector sur le réseau privé).

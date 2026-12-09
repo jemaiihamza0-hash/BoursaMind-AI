@@ -1,0 +1,2443 @@
+{
+ "components": {
+  "schemas": {
+   "ClientBody": {
+    "additionalProperties": false,
+    "properties": {
+     "concurrency": {
+      "default": 1,
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "title": "Concurrency",
+      "type": "integer"
+     },
+     "daily": {
+      "default": 2000,
+      "maximum": 200000.0,
+      "minimum": 1.0,
+      "title": "Daily",
+      "type": "integer"
+     },
+     "description": {
+      "default": "",
+      "maxLength": 400,
+      "title": "Description",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "admin",
+       "service",
+       "external"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "owner": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Owner",
+      "type": "string"
+     },
+     "rpm": {
+      "default": 60,
+      "maximum": 600.0,
+      "minimum": 1.0,
+      "title": "Rpm",
+      "type": "integer"
+     },
+     "scopes": {
+      "items": {
+       "enum": [
+        "rag:query",
+        "search:read",
+        "financial:read",
+        "financial:analyze",
+        "reports:generate",
+        "status:read",
+        "admin"
+       ],
+       "type": "string"
+      },
+      "maxItems": 7,
+      "minItems": 1,
+      "title": "Scopes",
+      "type": "array",
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "name",
+     "owner",
+     "kind",
+     "scopes"
+    ],
+    "title": "ClientBody",
+    "type": "object"
+   },
+   "FinancialInput": {
+    "additionalProperties": false,
+    "properties": {
+     "company": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Company",
+      "type": "string"
+     },
+     "currency": {
+      "default": "TND",
+      "maxLength": 8,
+      "title": "Currency",
+      "type": "string"
+     },
+     "debt": {
+      "minimum": 0.0,
+      "title": "Debt",
+      "type": "number"
+     },
+     "equity": {
+      "exclusiveMinimum": 0.0,
+      "title": "Equity",
+      "type": "number"
+     },
+     "net_profit": {
+      "title": "Net Profit",
+      "type": "number"
+     },
+     "period": {
+      "default": "FY2025",
+      "maxLength": 40,
+      "title": "Period",
+      "type": "string"
+     },
+     "revenue_current": {
+      "exclusiveMinimum": 0.0,
+      "title": "Revenue Current",
+      "type": "number"
+     },
+     "revenue_previous": {
+      "exclusiveMinimum": 0.0,
+      "title": "Revenue Previous",
+      "type": "number"
+     },
+     "source_references": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Source References",
+      "type": "array"
+     },
+     "total_assets": {
+      "exclusiveMinimum": 0.0,
+      "title": "Total Assets",
+      "type": "number"
+     },
+     "total_liabilities": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Liabilities"
+     }
+    },
+    "required": [
+     "company",
+     "revenue_current",
+     "revenue_previous",
+     "net_profit",
+     "equity",
+     "debt",
+     "total_assets"
+    ],
+    "title": "FinancialInput",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "KeyBody": {
+    "additionalProperties": false,
+    "properties": {
+     "days": {
+      "default": 90,
+      "maximum": 365.0,
+      "minimum": 1.0,
+      "title": "Days",
+      "type": "integer"
+     },
+     "scopes": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "rag:query",
+          "search:read",
+          "financial:read",
+          "financial:analyze",
+          "reports:generate",
+          "status:read",
+          "admin"
+         ],
+         "type": "string"
+        },
+        "type": "array",
+        "uniqueItems": true
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scopes"
+     }
+    },
+    "title": "KeyBody",
+    "type": "object"
+   },
+   "Login": {
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "maxLength": 120,
+      "minLength": 10,
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "Login",
+    "type": "object"
+   },
+   "Question": {
+    "additionalProperties": false,
+    "properties": {
+     "issuers": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Issuer codes; default: issuers named in the question",
+      "title": "Issuers"
+     },
+     "limit": {
+      "default": 6,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "question": {
+      "maxLength": 4000,
+      "minLength": 3,
+      "title": "Question",
+      "type": "string"
+     },
+     "years": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Periods; default: years named in the question",
+      "title": "Years"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "Question",
+    "type": "object"
+   },
+   "QuotaBody": {
+    "additionalProperties": false,
+    "properties": {
+     "concurrency": {
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "title": "Concurrency",
+      "type": "integer"
+     },
+     "daily": {
+      "maximum": 200000.0,
+      "minimum": 1.0,
+      "title": "Daily",
+      "type": "integer"
+     },
+     "rpm": {
+      "maximum": 600.0,
+      "minimum": 1.0,
+      "title": "Rpm",
+      "type": "integer"
+     },
+     "scopes": {
+      "items": {
+       "enum": [
+        "rag:query",
+        "search:read",
+        "financial:read",
+        "financial:analyze",
+        "reports:generate",
+        "status:read",
+        "admin"
+       ],
+       "type": "string"
+      },
+      "maxItems": 7,
+      "minItems": 1,
+      "title": "Scopes",
+      "type": "array",
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "scopes",
+     "rpm",
+     "daily",
+     "concurrency"
+    ],
+    "title": "QuotaBody",
+    "type": "object"
+   },
+   "RagQuery": {
+    "additionalProperties": false,
+    "description": "Contract v1 /api/v1/rag/query (BoursaMind Platform).",
+    "properties": {
+     "question": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "RagQuery",
+    "type": "object"
+   },
+   "ReportRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "issuer": {
+      "description": "Issuer code, e.g. BIAT, STB, SFBT",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Issuer",
+      "type": "string"
+     },
+     "scope": {
+      "default": "standalone",
+      "enum": [
+       "standalone",
+       "consolidated"
+      ],
+      "title": "Scope",
+      "type": "string"
+     },
+     "year": {
+      "maximum": 2100.0,
+      "minimum": 2000.0,
+      "title": "Year",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "issuer",
+     "year"
+    ],
+    "title": "ReportRequest",
+    "type": "object"
+   },
+   "SearchRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "issuers": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Issuer codes; default: issuers named in the question",
+      "title": "Issuers"
+     },
+     "limit": {
+      "default": 5,
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "prose": {
+      "default": false,
+      "description": "Favour narrative text over statement tables",
+      "title": "Prose",
+      "type": "boolean"
+     },
+     "question": {
+      "maxLength": 4000,
+      "minLength": 3,
+      "title": "Question",
+      "type": "string"
+     },
+     "years": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Periods; default: years named in the question",
+      "title": "Years"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "SearchRequest",
+    "type": "object"
+   },
+   "StatusBody": {
+    "additionalProperties": false,
+    "properties": {
+     "status": {
+      "enum": [
+       "active",
+       "suspended",
+       "revoked"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "StatusBody",
+    "type": "object"
+   },
+   "SyncRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "const": "reprocess",
+      "default": "reprocess",
+      "title": "Action",
+      "type": "string"
+     },
+     "document": {
+      "pattern": "^[A-Za-z0-9_-]{1,80}$",
+      "title": "Document",
+      "type": "string"
+     }
+    },
+    "required": [
+     "document"
+    ],
+    "title": "SyncRequest",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "adminSession": {
+    "in": "cookie",
+    "name": "bm_session",
+    "type": "apiKey"
+   },
+   "apiKey": {
+    "bearerFormat": "bm9_<id>.<secret>",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "Financial intelligence over the Collector Pro corpus: computed figures with their printed source, cited documentary answers, sector analyses.",
+  "title": "BoursaMind AI",
+  "version": "1.0.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/admin/audit": {
+   "get": {
+    "operationId": "audit_admin_audit_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Append-only audit trail",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/clients": {
+   "get": {
+    "operationId": "clients_admin_clients_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Clients with active keys and today's usage",
+    "tags": [
+     "Administration"
+    ]
+   },
+   "post": {
+    "operationId": "create_client_admin_clients_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Create a client and its first key (token shown once)",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/clients/{client}": {
+   "get": {
+    "operationId": "client_detail_admin_clients__client__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "title": "Client",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "One client: keys (no secret) and usage",
+    "tags": [
+     "Administration"
+    ]
+   },
+   "put": {
+    "operationId": "update_client_admin_clients__client__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "title": "Client",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QuotaBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Change scopes and quotas",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/clients/{client}/keys": {
+   "post": {
+    "operationId": "issue_key_admin_clients__client__keys_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "title": "Client",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KeyBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Issue a key (token shown once)",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/clients/{client}/status": {
+   "patch": {
+    "operationId": "client_status_admin_clients__client__status_patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "title": "Client",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatusBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Suspend, reactivate or revoke (permanent) a client",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/documents": {
+   "get": {
+    "operationId": "documents_admin_documents_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 60,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Q"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 1000000,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Catalog documents by status (read-only)",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/documents/{ident}": {
+   "get": {
+    "operationId": "document_admin_documents__ident__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "ident",
+      "required": true,
+      "schema": {
+       "title": "Ident",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "One document: catalog row, last attempt, failures, wait",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/errors": {
+   "get": {
+    "operationId": "errors_admin_errors_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Processing failures, quarantines and the last sync error",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/financials": {
+   "get": {
+    "operationId": "financial_coverage_admin_financials_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Financial coverage and build summary",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/financials/conflicts": {
+   "get": {
+    "operationId": "conflicts_admin_financials_conflicts_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "issuer",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Issuer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "severity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "conflict",
+          "discrepancy"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Severity"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Contradictory values and failed identities",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/keys/{key_id}/revoke": {
+   "post": {
+    "operationId": "revoke_admin_keys__key_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key_id",
+      "required": true,
+      "schema": {
+       "title": "Key Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Revoke a key and its sessions immediately",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/overview": {
+   "get": {
+    "operationId": "overview_admin_overview_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Engine, models, Collector sync, corpus, financials, keys, resources",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/session": {
+   "delete": {
+    "operationId": "logout_admin_session_delete",
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "End the /control session",
+    "tags": [
+     "Administration"
+    ]
+   },
+   "post": {
+    "operationId": "login_admin_session_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Login"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Exchange an admin key for a /control session",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/sync/requests": {
+   "post": {
+    "operationId": "sync_request_admin_sync_requests_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SyncRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Ask the sync worker to reprocess a document",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/usage": {
+   "get": {
+    "operationId": "usage_admin_usage_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Requests by client and endpoint (last 7 days)",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/vectors": {
+   "get": {
+    "operationId": "vectors_admin_vectors_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Vector corpus size (read under the store lock)",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/admin/whoami": {
+   "get": {
+    "operationId": "whoami_admin_whoami_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     },
+     {
+      "adminSession": []
+     }
+    ],
+    "summary": "Whoami",
+    "tags": [
+     "Administration"
+    ]
+   }
+  },
+  "/api/v1/answer": {
+   "post": {
+    "operationId": "answer_api_v1_answer_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Question answering: engine figures, else cited passages",
+    "tags": [
+     "Questions"
+    ]
+   }
+  },
+  "/api/v1/documents": {
+   "get": {
+    "operationId": "documents_api_v1_documents_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "issuer",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Issuer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "year",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 2100,
+         "minimum": 2000,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Year"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 10,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Kind"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Published documents of an issuer and/or period",
+    "tags": [
+     "Corpus"
+    ]
+   }
+  },
+  "/api/v1/financial/analyze": {
+   "post": {
+    "operationId": "financial_analyze_api_v1_financial_analyze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FinancialInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Deterministic metrics on client-supplied figures",
+    "tags": [
+     "Contract v1"
+    ]
+   }
+  },
+  "/api/v1/financials/compare": {
+   "get": {
+    "operationId": "compare_api_v1_financials_compare_get",
+    "parameters": [
+     {
+      "description": "Repeat: issuers=BIAT&issuers=STB",
+      "in": "query",
+      "name": "issuers",
+      "required": true,
+      "schema": {
+       "description": "Repeat: issuers=BIAT&issuers=STB",
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 20,
+       "title": "Issuers",
+       "type": "array"
+      }
+     },
+     {
+      "description": "Year (2025) or closing date (2025-12-31)",
+      "in": "query",
+      "name": "period",
+      "required": true,
+      "schema": {
+       "description": "Year (2025) or closing date (2025-12-31)",
+       "pattern": "^20\\d{2}(-\\d{2}-\\d{2})?$",
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "standalone",
+       "enum": [
+        "standalone",
+        "consolidated"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Compare issuers on one closing and scope",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/coverage": {
+   "get": {
+    "operationId": "coverage_api_v1_financials_coverage_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Coverage by sector, issuer, period, scope",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/inconsistencies": {
+   "get": {
+    "operationId": "inconsistencies_api_v1_financials_inconsistencies_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "issuer",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Issuer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "severity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "conflict",
+          "discrepancy"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Severity"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Disagreements between documents and failed accounting identities",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/search": {
+   "get": {
+    "operationId": "search_lines_api_v1_financials_search_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "q",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 2,
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "issuer",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Issuer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "period",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^20\\d{2}",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Period"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sector",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sector"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Printed statement lines matching a label",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/{code}": {
+   "get": {
+    "operationId": "profile_api_v1_financials__code__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "code",
+      "required": true,
+      "schema": {
+       "title": "Code",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Default: latest closing",
+      "in": "query",
+      "name": "period",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^20\\d{2}(-\\d{2}-\\d{2})?$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Default: latest closing",
+       "title": "Period"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "standalone",
+       "enum": [
+        "standalone",
+        "consolidated"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Indicators and ratios of an issuer for one closing",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/{code}/history": {
+   "get": {
+    "operationId": "history_api_v1_financials__code__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "code",
+      "required": true,
+      "schema": {
+       "title": "Code",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "standalone",
+       "enum": [
+        "standalone",
+        "consolidated"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Repeat to select indicators",
+      "in": "query",
+      "name": "metric",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "maxItems": 50,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Repeat to select indicators",
+       "title": "Metric"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Indicator history with year-on-year change",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/financials/{code}/statements": {
+   "get": {
+    "operationId": "statements_api_v1_financials__code__statements_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "code",
+      "required": true,
+      "schema": {
+       "title": "Code",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Default: latest closing",
+      "in": "query",
+      "name": "period",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^20\\d{2}(-\\d{2}-\\d{2})?$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Default: latest closing",
+       "title": "Period"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "standalone",
+       "enum": [
+        "standalone",
+        "consolidated"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Every printed statement line of a closing",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/issuers": {
+   "get": {
+    "operationId": "issuers_api_v1_issuers_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Registered issuers (name, sector)",
+    "tags": [
+     "Corpus"
+    ]
+   }
+  },
+  "/api/v1/rag/query": {
+   "post": {
+    "operationId": "rag_query_api_v1_rag_query_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RagQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Platform v1 question answering (wire format v1)",
+    "tags": [
+     "Contract v1"
+    ]
+   }
+  },
+  "/api/v1/reports/analyze": {
+   "post": {
+    "operationId": "analyze_report_api_v1_reports_analyze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Annual report analysis: figures, peer position, documentary highlights",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/search": {
+   "post": {
+    "operationId": "search_api_v1_search_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SearchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Documentary search (issuer/period filters, reranked)",
+    "tags": [
+     "Questions"
+    ]
+   }
+  },
+  "/api/v1/sectors/{sector}": {
+   "get": {
+    "operationId": "sector_analysis_api_v1_sectors__sector__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sector",
+      "required": true,
+      "schema": {
+       "title": "Sector",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Year (2025) or closing date (2025-12-31)",
+      "in": "query",
+      "name": "period",
+      "required": true,
+      "schema": {
+       "description": "Year (2025) or closing date (2025-12-31)",
+       "pattern": "^20\\d{2}(-\\d{2}-\\d{2})?$",
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "standalone",
+       "enum": [
+        "standalone",
+        "consolidated"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Sector distribution and ranking of ratios and totals",
+    "tags": [
+     "Financials"
+    ]
+   }
+  },
+  "/api/v1/stats": {
+   "get": {
+    "operationId": "stats_api_v1_stats_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Documents by status, kind and issuer; passage count",
+    "tags": [
+     "Corpus"
+    ]
+   }
+  },
+  "/api/v1/status": {
+   "get": {
+    "operationId": "status_api_v1_status_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "apiKey": []
+     }
+    ],
+    "summary": "Synchronisation state (checkpoint, reconcile, waits)",
+    "tags": [
+     "Corpus"
+    ]
+   }
+  }
+ }
+}

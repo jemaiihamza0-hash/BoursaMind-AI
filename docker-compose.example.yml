@@ -1,0 +1,29 @@
+# Preparatory composition (not deployed by M04). Copy to docker-compose.yml on the target host.
+# API on the private network only; public access through a TLS reverse proxy declared in
+# BOURSAMIND_TRUSTED_PROXIES. The worker is the only writer of the corpus.
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      BOURSAMIND_INTERNAL_NETWORKS: "127.0.0.0/8,::1/128,172.16.0.0/12"
+    volumes: ["boursamind-storage:/app/storage"]
+    ports: ["127.0.0.1:8001:8001"]
+    restart: unless-stopped
+    stop_grace_period: 40s
+  worker:
+    build: .
+    command: ["scripts/start-collector-watch.sh"]
+    env_file: .env
+    environment:
+      COLLECTOR_READER_API_KEY_FILE: /run/secrets/collector_reader_key
+    secrets: [collector_reader_key]
+    volumes: ["boursamind-storage:/app/storage"]
+    healthcheck: {disable: true}
+    restart: unless-stopped
+    stop_grace_period: 120s
+secrets:
+  collector_reader_key:
+    file: ./secrets/collector_reader_key   # hors dépôt (permissions 0600)
+volumes:
+  boursamind-storage: {}

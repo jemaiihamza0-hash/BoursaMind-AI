@@ -45,3 +45,6 @@ models/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# --- Secrets Docker ---
+secrets/
