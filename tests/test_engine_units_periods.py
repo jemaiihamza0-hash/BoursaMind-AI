@@ -108,6 +108,21 @@ def test_only_the_first_millime_amount_may_carry_a_note():
     assert options[0] == (80676164310, 72893252594)
 
 
+def test_millime_groups_spaced_twice_are_one_amount():
+    from app.engine.statements import amounts
+
+    options, _ = amounts("Total des actifs non courants 21 418 626,046 21  667 686,323", 2, False, millimes=True)
+    assert options[0] == (21418626046, 21667686323)
+    options, _ = amounts("Stocks 99 281 653,654 124  048 716,509", 2, False, millimes=True)
+    assert options[0] == (99281653654, 124048716509)
+
+
+def test_a_signed_millime_amount_carries_no_note():
+    from app.engine.statements import amounts
+
+    options, _ = amounts("Variation de trésorerie -1 066 999,209 1 623 688,923", 2, True, millimes=True)
+    assert options[0][:2] == (-1066999209, 1623688923)
+
 def test_header_repeated_as_full_dates_is_one_set_of_columns():
     page = "BILAN\n(Exprimés en dinars)\nActifs Notes 2025 2024\n31/12/2025 31/12/2024\nTotal des actifs 1 2\n"
     assert columns(page)[0] == [date(2025, 12, 31), date(2024, 12, 31)]

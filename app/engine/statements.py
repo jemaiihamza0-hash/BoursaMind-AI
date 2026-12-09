@@ -102,7 +102,8 @@ DECLARED_UNITS = [(r"(exprime|presente|libelle)e?s? en (milliers de (dinars|dt|t
                   (r"(exprime|presente|libelle)e?s? en (dinars?|dt|tnd)\b(?! ?(1[ .]?000|000))"
                    r"|unite ?: ?(en )?dinars?\b|monnaie (fonctionnelle|de presentation)[^.]{0,40}dinars?", 1)]
 # Amounts printed in dinars with millimes ("5 577 515,245") are read in millimes.
-MILLIMES = re.compile(r"(?<![\d,.])(\d{1,3}(?: \d{3})*),(\d{3})(?![\d,])")
+# Groups may be spaced twice or by thin spaces ("21  667 686,323"); a glued minus is the sign.
+MILLIMES = re.compile(r"(?<![\d,.])((?<!\S)-)?(\d{1,3}(?:\s+\d{3})*),(\d{3})(?![\d,])")
 # A page is in millimes when its grouped amounts carry them ("5 577 515,245"); a few small
 # three-decimal figures (earnings per share "1,694") do not make it so.
 GROUPED_MILLIMES = re.compile(r"(?<![\d,.])\d{1,3}(?: \d{3})+,\d{3}(?![\d,])")
@@ -303,14 +304,15 @@ def amounts(line, width, variation, gross=False, trailing_note=False, millimes=F
     bodies = [body]
     if millimes:
         def joined(match, note=False):
-            groups = match.group(1).split()
+            sign, groups, millimes = match.group(1), match.group(2).split(), match.group(3)
             if note and len(groups) > 2 and len(groups[0]) <= 2:
-                return groups[0] + " " + "".join(groups[1:]) + match.group(2)
-            return "".join(groups) + match.group(2)
+                return groups[0] + " " + "".join(groups[1:]) + millimes
+            amount = "".join(groups) + millimes
+            return f"({amount})" if sign else amount  # "(1066999209)" reads as a negative amount
 
         first = MILLIMES.search(body)  # a note number can only precede the first amount
         bodies = [MILLIMES.sub(joined, body)]
-        if first:
+        if first and not first.group(1) and not body[:first.start()].endswith("("):  # a note is never signed
             bodies.append(body[:first.start()] + joined(first, True) + MILLIMES.sub(joined, body[first.end():]))
     scored, label = {}, None
     variants = []
