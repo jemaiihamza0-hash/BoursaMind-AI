@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import tempfile
 
-LANGUAGES = os.getenv("BOURSAMIND_OCR_LANGUAGES", "fra+eng")
+from app.config import setting
+
+LANGUAGES = setting("BOURSAMIND_OCR_LANGUAGES", "fra+eng")
 DPI = 200
 FALLBACK_DPI = 150
 PAGE_TIMEOUT = 45
@@ -105,7 +107,7 @@ class LocalOCR:
 def tessdata_directory(executable, preferred=None):
     """First directory holding every configured language. The OCR cache signature hashes
     the traineddata bytes, not their path, so moving them keeps the cache valid."""
-    configured = os.getenv("TESSDATA_PREFIX")
+    configured = setting("TESSDATA_PREFIX")
     if configured:
         return Path(configured)
     candidates = [Path(preferred)] if preferred else []

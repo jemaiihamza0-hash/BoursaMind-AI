@@ -32,7 +32,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import httpx
-from app.config import COLLECTOR_CONFIG, COLLECTOR_ROOT, PROTECTED_ROOTS, STORAGE_ROOT
+from app.config import COLLECTOR_CONFIG, COLLECTOR_ROOT, PROTECTED_ROOTS, STORAGE_ROOT, setting
 from app.ingestion.local_extraction import extract_document_pages
 from app.ingestion.catalog import IngestionCatalog
 from app.ingestion.chunking import split_page
@@ -52,8 +52,8 @@ def embed_texts(http, texts, base="http://127.0.0.1:11434"):
     return vectors
 
 
-EMBED_BATCH = max(1, min(256, int(os.getenv("BOURSAMIND_EMBED_BATCH", "32"))))
-INTERACTIVE_WAIT = float(os.getenv("BOURSAMIND_INTERACTIVE_WAIT", "30"))
+EMBED_BATCH = max(1, min(256, int(setting("BOURSAMIND_EMBED_BATCH", "32"))))
+INTERACTIVE_WAIT = float(setting("BOURSAMIND_INTERACTIVE_WAIT", "30"))
 
 
 class InteractivePriority:
@@ -98,21 +98,21 @@ OCR_TEXT_PIPELINES = {"m03-3", PIPELINE}
 COLLECTOR_TEXT = {"done", "ocr_review", "needs_ocr"}
 # Collector has not finished extracting this version yet: wait for its event.
 AWAITING = {"pending", "processing"}
-EXTRACTION_WAIT = int(os.getenv("BOURSAMIND_EXTRACTION_WAIT", "86400"))
+EXTRACTION_WAIT = int(setting("BOURSAMIND_EXTRACTION_WAIT", "86400"))
 MAX_TEXT_BYTES = 64 * 1024 * 1024
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 DETERMINISTIC = {"extraction_failed", "extraction_incomplete", "insufficient_text",
                  "ocr_timeout", "ocr_failed", "extraction_timeout", "extraction_crashed",
                  "processing_failed"}
 # Phase budgets (seconds). No single document may hold the pipeline longer than these.
-EXTRACT_TIMEOUT = int(os.getenv("BOURSAMIND_EXTRACT_TIMEOUT", "900"))
-DOWNLOAD_TIMEOUT = int(os.getenv("BOURSAMIND_DOWNLOAD_TIMEOUT", "600"))
+EXTRACT_TIMEOUT = int(setting("BOURSAMIND_EXTRACT_TIMEOUT", "900"))
+DOWNLOAD_TIMEOUT = int(setting("BOURSAMIND_DOWNLOAD_TIMEOUT", "600"))
 # A document whose processing fails this many times (outside service outages) is isolated.
-MAX_ATTEMPTS = int(os.getenv("BOURSAMIND_MAX_ATTEMPTS", "3"))
+MAX_ATTEMPTS = int(setting("BOURSAMIND_MAX_ATTEMPTS", "3"))
 # A PDF is published when at least this share of its pages carries text; the
 # rest must be genuinely blank after native extraction and OCR.
 MIN_TEXT_PAGES = 0.5
-OCR_WORKERS = max(1, min(8, int(os.getenv("BOURSAMIND_OCR_WORKERS", "0")) or (os.cpu_count() or 2) // 2))
+OCR_WORKERS = max(1, min(8, int(setting("BOURSAMIND_OCR_WORKERS", "0")) or (os.cpu_count() or 2) // 2))
 BANKS = re.compile(r"(?<![a-z])(biat|bna|bh|stb|atb|ubci|uib|amen|attijari|btl|bte|btk|wifak|zitouna"
                    r"|baraka|qnb|citibank|bank|banque)(?![a-z])")
 FINANCIAL = re.compile(r"etats?[-_ %20]*financiers|(?<![a-z])(efd|efc|efi|efs)(?![a-z])|rapport[-_ %20]*annuel"
@@ -974,8 +974,8 @@ class CollectorSync:
                 size *= 4
 
 
-FINANCIALS_INTERVAL = int(os.getenv("BOURSAMIND_FINANCIALS_INTERVAL", "3600"))
-FINANCIALS_TIMEOUT = int(os.getenv("BOURSAMIND_FINANCIALS_TIMEOUT", "3600"))
+FINANCIALS_INTERVAL = int(setting("BOURSAMIND_FINANCIALS_INTERVAL", "3600"))
+FINANCIALS_TIMEOUT = int(setting("BOURSAMIND_FINANCIALS_TIMEOUT", "3600"))
 
 
 def consume_requests(sync, directory):

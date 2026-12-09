@@ -26,7 +26,7 @@ import sqlite3
 import sys
 import time
 
-from app.config import CLIENT_DB, REQUEST_TIMEOUT
+from app.config import CLIENT_DB, REQUEST_TIMEOUT, setting
 
 SCOPES = {
     "rag:query": "Questions/réponses (moteur financier puis extraits cités)",
@@ -42,7 +42,7 @@ KINDS = ("admin", "service", "external")
 # Upper bounds an administrator may grant per kind: requests/minute, requests/day, concurrent model calls.
 LIMITS = {"admin": (120, 20000, 2), "service": (600, 200000, 4), "external": (120, 10000, 2)}
 # Concurrent model-backed requests admitted across all clients (generation queues behind them).
-MODEL_QUEUE = max(1, min(32, int(os.getenv("BOURSAMIND_MODEL_QUEUE", "4"))))
+MODEL_QUEUE = max(1, min(32, int(setting("BOURSAMIND_MODEL_QUEUE", "4"))))
 LEASE_SECONDS = REQUEST_TIMEOUT + 15
 SESSION_SECONDS = 8 * 3600
 SCHEMA = """
