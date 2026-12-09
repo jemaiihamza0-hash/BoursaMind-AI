@@ -1,11 +1,12 @@
 """Collector corpus endpoints of the BoursaMind AI API (read-only consumers of the sync root).
 
-Collector Pro collects; this API reads the synchronised corpus and the bank indicators derived
-from it. Figures come from printed statements (VERIFIED when accounting identities hold);
+Collector Pro collects; this API reads the synchronised corpus and the financial figures derived
+from it for every sector (banks, insurers, leasing, listed companies): indicators, ratios, history,
+comparisons, sector distributions, every printed statement line and the inconsistencies found.
+Figures come from printed statements (VERIFIED when accounting identities hold);
 answers cite their passages or abstain.
 """
 
-import statistics
 from functools import lru_cache
 from typing import Literal
 
@@ -15,14 +16,15 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.config import COLLECTOR_ROOT
-from app.ingestion.collector_financials import BankFinancials
+from app.ingestion.collector_financials import Financials
 
 from .collector_rag import CollectorCorpus, grounded_answer, known_issuers
-from .issuers import ISSUERS, display_name, sector
+from .issuers import ISSUERS, display_name
 
 router = APIRouter(prefix="/ai/collector", tags=["Collector corpus"])
 Scope = Literal["standalone", "consolidated"]
-BANKS = [code for code, spec in ISSUERS.items() if spec[0] == "bank"]
+Period = Query(..., pattern=r"^20\d{2}(-\d{2}-\d{2})?$", description="Year (2025) or closing date (2025-12-31)")
+OptionalPeriod = Query(None, pattern=r"^20\d{2}(-\d{2}-\d{2})?$", description="Default: latest closing")
 
 
 class SearchRequest(BaseModel):
@@ -44,14 +46,20 @@ def corpus():
 
 
 def financials():
-    return BankFinancials(COLLECTOR_ROOT / "collector_financials.sqlite")
+    return Financials(COLLECTOR_ROOT / "collector_financials.sqlite")
 
 
 def issuer_code(code):
+    """A registered issuer, or an unregistered one known by its statements' file-name stem."""
     code = code.upper()
-    if code not in ISSUERS:
-        raise HTTPException(404, f"Unknown issuer {code}; see /ai/collector/issuers")
-    return code
+    if code in ISSUERS:
+        return code
+    try:
+        if financials().sector_of(code) != "unknown":
+            return code
+    except FileNotFoundError:
+        pass
+    raise HTTPException(404, f"Unknown issuer {code}; see /ai/collector/issuers and /ai/collector/financials/coverage")
 
 
 async def offload(function, *args):
@@ -109,44 +117,73 @@ async def answer(request: SearchRequest):
         raise HTTPException(503, f"Local model or corpus unavailable: {type(exc).__name__}") from exc
 
 
-@router.get("/banks/coverage", summary="Bank indicator coverage by issuer, period and scope")
+@router.get("/financials/coverage", summary="Financial coverage by sector, issuer, period and scope")
 async def coverage():
     return await offload(financials().coverage)
 
 
-@router.get("/banks/compare", summary="Compare banks on one year-end and scope (compatible figures only)")
-async def compare(issuers: list[str] = Query(..., description="Repeat: issuers=BIAT&issuers=STB"),
-                  period: str = Query(..., pattern=r"^20\d{2}(-\d{2}-\d{2})?$"), scope: Scope = "standalone"):
+@router.get("/financials/compare", summary="Compare issuers (any sector) on one closing and scope")
+async def compare(issuers: list[str] = Query(..., description="Repeat: issuers=BIAT&issuers=SFBT"),
+                  period: str = Period, scope: Scope = "standalone"):
     codes = [issuer_code(code) for code in issuers]
-    if any(sector(code) != "bank" for code in codes):
-        raise HTTPException(422, "Bank comparison covers banks only; use /ai/financial/compare for other issuers")
     return await offload(financials().compare, codes, period, scope)
 
 
-@router.get("/banks/{issuer}/financials", summary="Bank metrics and ratios for one year-end")
-async def bank_financials(issuer: str, period: str | None = Query(None, pattern=r"^20\d{2}(-\d{2}-\d{2})?$"),
-                          scope: Scope = "standalone"):
-    code = issuer_code(issuer)
-    if sector(code) != "bank":
-        raise HTTPException(422, f"{code} is not a bank")
-    return await offload(financials().profile, code, period, scope)
+@router.get("/financials/search", summary="Financial search: printed statement lines by label")
+async def search_lines(q: str = Query(..., min_length=2, max_length=200), issuer: str | None = None,
+                       period: str | None = Query(None, pattern=r"^20\d{2}"), sector: str | None = None,
+                       limit: int = Query(50, ge=1, le=500)):
+    code = issuer_code(issuer) if issuer else None
+    lines = await offload(financials().search_lines, q, code, period, sector, limit)
+    return {"count": len(lines), "lines": lines}
+
+
+@router.get("/financials/inconsistencies", summary="Disagreements between documents and failed identities")
+async def inconsistencies(issuer: str | None = None, severity: Literal["conflict", "discrepancy"] | None = None):
+    code = issuer_code(issuer) if issuer else None
+    return await offload(financials().inconsistencies, code, severity)
+
+
+@router.get("/financials/{issuer}", summary="Indicators and ratios of one issuer for one closing")
+async def issuer_financials(issuer: str, period: str | None = OptionalPeriod, scope: Scope = "standalone"):
+    return await offload(financials().profile, issuer_code(issuer), period, scope)
+
+
+@router.get("/financials/{issuer}/history", summary="History of every indicator with year-on-year change")
+async def history(issuer: str, scope: Scope = "standalone",
+                  metric: list[str] | None = Query(None, description="Repeat to select indicators")):
+    return await offload(financials().history, issuer_code(issuer), scope, metric)
+
+
+@router.get("/financials/{issuer}/statements", summary="Every printed statement line of one closing")
+async def statements(issuer: str, period: str | None = OptionalPeriod, scope: Scope = "standalone"):
+    return await offload(financials().statements, issuer_code(issuer), period, scope)
+
+
+@router.get("/sectors/{sector}", summary="Sector analysis: distribution and ranking of ratios and totals")
+async def sector_analysis(sector: str, period: str = Period, scope: Scope = "standalone"):
+    """Sectors: those of /ai/collector/financials/coverage (bank, insurance, leasing, industry...)."""
+    result = await offload(financials().sector_analysis, sector.lower(), period, scope)
+    if result["status"] == "no_data" and "members" not in result:
+        raise HTTPException(404, f"Unknown sector {sector}; see /ai/collector/financials/coverage")
+    return result
 
 
 @router.post("/reports/analyze", summary="Annual report analysis: figures, peer position, documentary highlights")
 async def analyze_report(request: ReportRequest):
     code = issuer_code(request.issuer)
     store, reader = financials(), corpus()
-    profile = await offload(store.profile, code, str(request.year), request.scope) if sector(code) == "bank" else None
+    profile = await offload(store.profile, code, str(request.year), request.scope)
     peers = None
-    if profile and profile["status"] == "ok":
-        comparison = await offload(store.compare, BANKS, profile["period"], request.scope)
-        peers = {}
-        for name in comparison["comparable_ratios"] or sorted({r for b in comparison["banks"] for r in b["ratios"]}):
-            values = [b["ratios"][name]["value"] for b in comparison["banks"] if name in b["ratios"]]
-            mine = profile["ratios"].get(name)
-            if mine and len(values) >= 3:
-                peers[name] = {"value": mine["value"], "peer_median": round(statistics.median(values), 2),
-                               "peers": len(values), "status": mine["status"]}
+    if profile["status"] == "ok":
+        analysis = await offload(store.sector_analysis, profile["sector"], profile["period"], request.scope)
+        peers = {name: {"value": profile["ratios"][name]["value"], "sector_median": spread["median"],
+                        "q1": spread["q1"], "q3": spread["q3"], "peers": spread["count"],
+                        "rank": next(i for i, (who, _) in enumerate(spread["ranking"], 1) if who == code),
+                        "status": profile["ratios"][name]["status"]}
+                 for name, spread in analysis.get("ratios", {}).items()
+                 if name in profile["ratios"] and spread["count"] >= 3
+                 and any(who == code for who, _ in spread["ranking"])}
     highlights = {}
     for theme, question in (("activity", "faits marquants et évolution de l'activité"),
                             ("strategy", "stratégie et perspectives"),

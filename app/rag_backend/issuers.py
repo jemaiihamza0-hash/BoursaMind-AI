@@ -2,80 +2,95 @@
 
 An issuer is recognised from explicit evidence only: its ticker or legal-name aliases in a
 question, and the original file name, title or web domain of a document. A document that
-merely mentions a bank (as a counterparty, a shareholder, a depositary...) is not attributed
-to that bank: attribution relies on the document's identity, never on its body text.
+merely mentions an issuer (as a counterparty, a shareholder, a depositary...) is not attributed
+to it: attribution relies on the document's identity, never on its body text.
+
+The registry lives in config/issuers.json. When several issuers match a file name the most
+specific (longest) match wins, so "bh_assurances" is BH Assurance, not BH Bank. A financial
+statement of an issuer absent from the registry is attributed to its file-name stem
+(statement_stem), with no invented name.
 """
 
+import json
 import re
-from urllib.parse import urlsplit
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-# code: (sector, display name, aliases for questions, file-name / title patterns, domains)
-ISSUERS = {
-    "BIAT": ("bank", "Banque Internationale Arabe de Tunisie",
-             [r"biat", r"banque internationale arabe de tunisie"], [r"biat"], ["biat.com.tn"]),
-    "BNA": ("bank", "Banque Nationale Agricole",
-            [r"bna", r"bna bank", r"banque nationale agricole"], [r"bna[_-]?bank", r"^bna-etats"], ["bna.tn"]),
-    "STB": ("bank", "Société Tunisienne de Banque",
-            [r"stb", r"soci[eé]t[eé] tunisienne de banque"], [r"(?<![a-z])stb(?![a-z])"], ["stb.com.tn"]),
-    "AMEN": ("bank", "Amen Bank", [r"amen ?bank", r"amen"], [r"amen[_-]?bank"], ["amenbank.com.tn"]),
-    "TJARI": ("bank", "Attijari Bank",
-              [r"attijari ?bank", r"attijari", r"tjari"], [r"attijari[_-]?bank", r"^tjari-"], ["attijaribank.com.tn"]),
-    "BT": ("bank", "Banque de Tunisie",
-           [r"banque de tunisie(?! et des)", r"bt"], [r"^bt_", r"banque[_-]de[_-]tunisie"], ["bt.com.tn"]),
-    "BH": ("bank", "BH Bank", [r"bh ?bank", r"banque de l'habitat", r"\bbh\b"],
-           [r"bh[_-]?bank", r"^bh_ef"], ["bhbank.tn"]),
-    "UIB": ("bank", "Union Internationale de Banques",
-            [r"uib", r"union internationale de banques"], [r"(?<![a-z])uib(?![a-z])"], ["uib.com.tn"]),
-    "UBCI": ("bank", "Union Bancaire pour le Commerce et l'Industrie",
-             [r"ubci"], [r"ubci"], ["ubci.tn"]),
-    "ATB": ("bank", "Arab Tunisian Bank", [r"atb", r"arab tunisian bank"], [r"(?<![a-z])atb(?![a-z])"], ["atb.tn"]),
-    "BTE": ("bank", "Banque de Tunisie et des Emirats",
-            [r"bte", r"banque de tunisie et des [eé]mirats"], [r"(?<![a-z])bte(?![a-z])"], ["bte.com.tn"]),
-    "BTL": ("bank", "Banque Tuniso-Libyenne",
-            [r"btl", r"banque tuniso[- ]libyenne"], [r"(?<![a-z])btl(?![a-z])"], ["btl.tn"]),
-    "WIFAK": ("bank", "Wifak International Bank",
-              [r"wifak( international)?( bank)?"], [r"wifak"], ["wifakbank.com"]),
-    "SIAME": ("industrial", "SIAME", [r"siame"], [r"siame"], []),
-    "SFBT": ("industrial", "SFBT", [r"sfbt"], [r"sfbt"], []),
-}
+REGISTRY = Path(__file__).resolve().parents[2] / "config" / "issuers.json"
+ISSUERS = json.loads(REGISTRY.read_text(encoding="utf-8"))["issuers"]
 
-# Insurance or asset-management subsidiaries carry the bank's name but are other issuers.
-SUBSIDIARY = re.compile(r"assurance|sicav|leasing|placement|capital|invest|fcp|vie[_-]|lloyd|amen[_-]?(alliance|premiere|tresor)")
+# Words naming another entity built on an issuer's name (its insurer, fund, leasing arm...):
+# such a document belongs to that issuer only when the registry entry itself names the word.
+SUBSIDIARY = re.compile(r"assurance|sicav|leasing|placement|capital|invest|fcp|vie[_-]|lloyd"
+                        r"|amen[_-]?(alliance|premiere|tresor)")
+STATEMENT = re.compile(r"^(.+?)[_-]+(?:ef[dcis][_-]?\d{6}|etats?[_-]financiers)")
 
 
 def issuers_in_question(question):
     """Issuer codes explicitly named in a question (aliases, case-insensitive)."""
-    text = question.lower()
+    # Arabic clitics before the article: "للبنك" (li + al-), "بالبنك", "والبنك" name "البنك".
+    text = re.sub(r"(?<![\w])(?:لل|[وب]ال|[وب]لل)(?=\w)", "ال", question.lower())
     found = []
-    for code, (_, _, aliases, _, _) in ISSUERS.items():
-        if any(re.search(rf"(?<![a-z0-9]){alias}(?![a-z0-9])", text) for alias in aliases):
+    for code, spec in ISSUERS.items():
+        if any(re.search(rf"(?<![\w]){alias}(?![\w])", text) for alias in spec["aliases"]):
             found.append(code)
     # "Banque de Tunisie et des Emirats" must not also count as "Banque de Tunisie".
     if "BTE" in found and "BT" in found and not re.search(r"(?<![a-z])bt(?![a-z])", text):
         found.remove("BT")
+    # A named insurer or leasing company built on a bank's name ("BH Assurance") is not the bank.
+    for code in list(found):
+        if ISSUERS[code]["sector"] == "bank" and any(
+                other != code and ISSUERS[other]["sector"] != "bank"
+                and any(re.search(alias, ISSUERS[other]["name"].lower()) for alias in ISSUERS[code]["aliases"])
+                for other in found):
+            found.remove(code)
     return found
 
 
-def document_issuer(meta):
-    """Issuer of a Collector document from its file name, title and domain, or None."""
+def _names(meta):
     url = urlsplit(meta.get("url") or "")
-    name = url.path.rsplit("/", 1)[-1].lower().replace("%20", " ")
-    title = (meta.get("title") or "").lower()
-    host = (url.hostname or "").lower()
-    if SUBSIDIARY.search(name) or SUBSIDIARY.search(title):
+    name = unquote(url.path.rsplit("/", 1)[-1]).lower()
+    return name, (meta.get("title") or "").lower(), (url.hostname or "").lower()
+
+
+def document_issuer(meta):
+    """Registered issuer of a Collector document from its file name, title and domain, or None."""
+    name, title, host = _names(meta)
+    for code, spec in ISSUERS.items():
+        if any(host == domain or host.endswith("." + domain) for domain in spec["domains"]):
+            return code
+    best = None
+    for text in (name, title):
+        for code, spec in ISSUERS.items():
+            for pattern in spec["files"]:
+                match = re.search(pattern, text)
+                if match and (best is None or match.end() - match.start() > best[1].end() - best[1].start()):
+                    best = (code, match, text)
+        if best:
+            break
+    if not best:
         return None
-    for code, (_, _, _, patterns, domains) in ISSUERS.items():
-        if any(host == domain or host.endswith("." + domain) for domain in domains):
-            return code
-    for code, (_, _, _, patterns, _) in ISSUERS.items():
-        if any(re.search(pattern, name) or re.search(pattern, title) for pattern in patterns):
-            return code
-    return None
+    code, match, text = best
+    if any(not (match.start() <= other.start() and other.end() <= match.end())
+           for other in SUBSIDIARY.finditer(text)):
+        return None  # e.g. "biat_capital_risque": another entity carrying the bank's name
+    return code
+
+
+def statement_stem(meta):
+    """Issuer code for a financial statement of an unregistered issuer: its file-name stem."""
+    name, _, _ = _names(meta)
+    match = STATEMENT.search(name)
+    if not match:
+        return None
+    stem = re.sub(r"[-_]+hors[-_]cote$", "", match.group(1))
+    stem = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")
+    return stem.upper() or None
 
 
 def sector(code):
-    return ISSUERS[code][0] if code in ISSUERS else "unknown"
+    return ISSUERS[code]["sector"] if code in ISSUERS else "unknown"
 
 
 def display_name(code):
-    return ISSUERS[code][1] if code in ISSUERS else code
+    return ISSUERS[code]["name"] if code in ISSUERS else code

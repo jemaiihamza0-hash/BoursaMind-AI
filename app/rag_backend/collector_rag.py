@@ -7,6 +7,8 @@
   is compatible (the year itself, or the next year's filing which carries it as comparative).
 - Passages are deduplicated, generic headers are pushed down, passages with financial figures are
   pushed up.
+- A figure question (issuer + indicator) is answered by the Financial Engine from the parsed
+  statements, with the printed line as citation; the model does not compute.
 - An answer quotes only numbers present in the cited passages; otherwise only the passages are
   returned. Without admissible passages the service abstains.
 """
@@ -20,11 +22,12 @@ from urllib.parse import unquote, urlsplit
 import httpx
 
 from app.config import COLLECTOR_ROOT, PROJECT_ROOT
-from app.ingestion.collector_sync import CORPUS, CollectorSync, embed_texts
+from app.ingestion.collector_sync import CORPUS, CollectorSync, InteractivePriority, embed_texts
 from app.ingestion.ingestion_catalog import IngestionCatalog
-from app.vector_store import open_persistent_client, store_lock
+from app.vector_store import StoreReader, store_lock
 
-from .bank_statements import fold
+from .financial_answers import financial_answer
+from .financial_statements import fold
 from .issuers import ISSUERS, display_name, document_issuer, issuers_in_question
 
 COLLECTOR_ORIGIN = "http://127.0.0.1:18481"  # the worker's scope key (loopback tunnel origin)
@@ -89,13 +92,15 @@ class CollectorCorpus:
         self.root = Path(root)
         config = json.loads((PROJECT_ROOT / "config" / "collector_sync.json").read_text(encoding="utf-8"))
         self.http = httpx.Client(timeout=180, trust_env=False)
+        self.reader = StoreReader(self.root / "vectors")
+        self.priority = InteractivePriority(self.root / "interactive.priority")
         from .ollama_client import BASE
 
         self.sync = CollectorSync(
             IngestionCatalog(self.root / "ingestion_catalog.sqlite"), None, collector, None, config,
             embed or (lambda texts: embed_texts(self.http, texts, BASE)),
             lock=lambda: store_lock(self.root / "vectors"),
-            reopen=lambda: open_persistent_client(self.root / "vectors", fresh=True))
+            reopen=self.reader.client)
 
     def status(self):
         return self.sync.status()
@@ -136,7 +141,7 @@ class CollectorCorpus:
             if code:
                 by_issuer[code] = by_issuer.get(code, 0) + 1
         with self.sync.lock():
-            chunks = open_persistent_client(self.root / "vectors", fresh=True).get_collection(CORPUS).count()
+            chunks = self.reader.client().get_collection(CORPUS).count()
         status = self.status()
         return {"published_documents": len(documents), "chunks": chunks,
                 "documents_by_status": status["documents_by_status"], "documents_by_kind": by_kind,
@@ -148,6 +153,13 @@ class CollectorCorpus:
         """Filtered, reranked, deduplicated passages. `issuers`/`years` default to those named
         in the question; an empty list disables the filter. `prose` favours narrative text
         (management report) over statement tables."""
+        self.priority.busy(15)
+        try:
+            return self._search(question, limit, issuers, years, prose)
+        finally:
+            self.priority.release()
+
+    def _search(self, question, limit, issuers, years, prose):
         asked = issuers_in_question(question) if issuers is None else list(issuers)
         years = years_in_question(question) if years is None else set(years)
         published = {content: meta for content, meta in self.published().items()
@@ -183,12 +195,34 @@ class CollectorCorpus:
                          "chunk_sha256": chunk["chunk_sha256"]})
         return sorted(hits, key=lambda hit: hit["score"])[:limit]
 
+    def computed(self, question, issuers, years):
+        """The Financial Engine's answer to a figure question, or None (no store, no figure)."""
+        from app.ingestion.collector_financials import Financials
+
+        try:
+            return financial_answer(Financials(self.root / "collector_financials.sqlite"), question, issuers, years)
+        except FileNotFoundError:
+            return None
+
     async def answer(self, question, limit=6, issuers=None, years=None):
+        """Figure questions are answered by the Financial Engine (values, ratios, comparisons with
+        their printed source line); the others, or figures the engine lacks, by Qwen restricted
+        to cited passages."""
         from starlette.concurrency import run_in_threadpool
 
         asked = issuers_in_question(question) if issuers is None else list(issuers)
-        hits = await run_in_threadpool(self.search, question, limit, asked, years)
-        return await grounded_answer(question, hits, asked)
+        years = years_in_question(question) if years is None else set(years)
+        computed = await run_in_threadpool(self.computed, question, asked, years)
+        if computed:
+            return computed
+        self.priority.busy(180)
+        try:
+            # A question without figures (strategy, auditors, highlights) favours narrative text.
+            prose = not FINANCIAL_TERMS.search(fold(question))
+            hits = await run_in_threadpool(self._search, question, limit, asked, years, prose)
+            return await grounded_answer(question, hits, asked)
+        finally:
+            self.priority.release()
 
 
 def window(text, question, size):
@@ -255,4 +289,4 @@ async def grounded_answer(question, hits, asked=()):
 
 
 def known_issuers():
-    return {code: {"name": spec[1], "sector": spec[0]} for code, spec in ISSUERS.items()}
+    return {code: {"name": spec["name"], "sector": spec["sector"]} for code, spec in ISSUERS.items()}

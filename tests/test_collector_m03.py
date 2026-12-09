@@ -115,9 +115,11 @@ def test_unchanged_versions_are_not_downloaded_again(world):
     assert statuses(sync) == {"doc": "published", "rss": "quarantined:insufficient_text"}
     downloads = api.requests.count("/api/documents/doc/file")
     assert sync.reconcile(force=False)["completed"]
-    with sync.catalog.connect() as db:  # a new checkpoint invalidates the reconcile signature
+    metadata = api.requests.count("/api/documents/doc")
+    with sync.catalog.connect() as db:  # new Collector events are sync_once's work, not a new pass
         db.execute("INSERT OR REPLACE INTO collector_checkpoint VALUES (?,?)", (sync.scope, 7))
-    sync.reconcile()
+    assert sync.reconcile() == {"processed": 0, "offset": 2, "total": 2, "completed": True}
+    assert api.requests.count("/api/documents/doc") == metadata
     assert api.requests.count("/api/documents/doc/file") == downloads
     assert api.requests.count("/api/documents/rss/file") == 1
     sync.reconcile(force=True)
@@ -239,25 +241,6 @@ def test_ocr_timeout_retries_once_at_lower_resolution(tmp_path, monkeypatch):
     assert "2025" in pages[0]["text"]
 
 
-def test_answer_drops_citations_about_another_issuer(monkeypatch):
-    import asyncio
-
-    from app.rag_backend import ollama_client
-
-    async def model(system, user, schema, **kwargs):
-        assert '"source": "Rapport BIAT | biat_efc311225.pdf"' in user
-        return '{"citations":[0, 1]}'
-
-    monkeypatch.setattr(ollama_client, "chat", model)
-    biat = {"text": "Le PNB s'etablit a 1594,8 MD.", "title": "Rapport BIAT",
-            "source": "https://fixture.invalid/files/biat_efc311225.pdf"}
-    bna = {"text": "La BNA affiche un PNB de 900 MD.", "title": "Etats financiers",
-           "source": "https://fixture.invalid/files/efd311225.pdf"}
-    result = asyncio.run(collector_sync.answer("Quel est le PNB de la BNA en 2025 ?", [biat, bna]))
-    assert result["citations"] == [bna]
-    assert collector_sync.issuer_terms("Total du bilan d'Amen Bank et de la BIAT en TND") == {"amen", "biat"}
-
-
 def test_isolated_extraction_matches_direct_and_is_killed_past_its_deadline(tmp_path):
     from app.ingestion.extract_job import ExtractionIsolated, run_isolated
 
@@ -304,3 +287,59 @@ def test_repeated_processing_failure_is_isolated_after_bounded_attempts(world, m
     with sync.catalog.connect() as db:
         detail = json.loads(db.execute("SELECT detail FROM collector_attempts").fetchone()[0])
     assert detail["quarantine"]["attempts"] == collector_sync.MAX_ATTEMPTS
+
+
+def test_collector_ocr_text_is_used_and_former_local_index_is_refreshed_once(world, monkeypatch):
+    """`ocr_review` (former Collector status for text layer + OCR of blank pages) is Collector text;
+    a document indexed locally before that is re-indexed from it once."""
+    api, sync = world
+    raw = pdf_bytes(["Etats financiers de la banque " * 10, ""])
+    api.add("ar", raw, status="ocr_review",
+            pages=[{"page": 1, "text": "النتيجة الصافية للسنة المحاسبية 1 345 413 " * 5},
+                   {"page": 2, "text": "تقرير مراقبي الحسابات " * 10}])
+    sync.inventory()
+    sync.reconcile()
+    assert statuses(sync) == {"ar": "published"}
+    assert {hit["method"] for hit in sync.search("النتيجة الصافية", limit=5)} == {"collector"}
+    with sync.catalog.connect() as db:  # as indexed by the former pipeline
+        db.execute("UPDATE collector_attempts SET pipeline='m03-2'")
+    downloads = api.requests.count("/api/documents/ar/file")
+    monkeypatch.setattr(collector_sync, "PIPELINE", "m03-next")
+    sync.reconcile()
+    assert api.requests.count("/api/documents/ar/file") == downloads + 1
+    with sync.catalog.connect() as db:  # refreshed under the current pipeline: not again
+        assert sync.unchanged(db, "ar", api.documents["ar"], "v1")[0] == "published"
+
+
+def test_catalog_readers_are_not_blocked_by_a_writer(tmp_path):
+    import sqlite3
+
+    catalog = IngestionCatalog(tmp_path / "catalog.sqlite")
+    with catalog.connect() as db:
+        db.execute("CREATE TABLE t(x)")
+    with catalog.connect() as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(50000)])
+        reader = sqlite3.connect(f"file:{(tmp_path / 'catalog.sqlite').as_posix()}?mode=ro", uri=True, timeout=0.1)
+        assert reader.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert reader.execute("SELECT count(*) FROM t").fetchone()[0] == 0
+        reader.close()
+
+
+def test_worker_waits_for_an_interactive_question_but_never_beyond_its_bound(tmp_path):
+    import time
+
+    from app.ingestion.collector_sync import InteractivePriority
+
+    signal = InteractivePriority(tmp_path / "interactive.priority")
+    started = time.monotonic()
+    signal.wait(limit=5)
+    assert time.monotonic() - started < 0.2  # nobody waiting: no delay
+    signal.busy(60)
+    started = time.monotonic()
+    signal.wait(limit=0.6)
+    assert 0.5 < time.monotonic() - started < 2  # bounded: the import always progresses
+    signal.release()
+    started = time.monotonic()
+    signal.wait(limit=5)
+    assert time.monotonic() - started < 0.5

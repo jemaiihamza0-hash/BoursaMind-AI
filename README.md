@@ -50,17 +50,26 @@ Variables : voir `.env.example`. Ollama doit servir `qwen3-embedding:0.6b` et `q
 ## Corpus Collector dans l'API (`/ai/collector`, Swagger : `/docs`)
 
 - `status`, `stats`, `issuers`, `documents` (société / période), `search` (filtres émetteur et période,
-  reclassement, déduplication), `answer` (Qwen local, citations vérifiées, abstention),
-  `banks/{code}/financials`, `banks/compare`, `banks/coverage`, `reports/analyze`.
+  reclassement, déduplication), `answer`, `financials/coverage`, `financials/{code}` (indicateurs et
+  ratios), `financials/{code}/history`, `financials/{code}/statements` (toutes les lignes imprimées),
+  `financials/compare`, `financials/search` (recherche dans les lignes des états),
+  `financials/inconsistencies`, `sectors/{secteur}`, `reports/analyze`.
 - Émetteur d'un document = son identité (nom de fichier, titre, domaine), jamais une mention dans le
-  texte : une banque citée comme contrepartie n'est pas une preuve la concernant.
-- Une réponse ne peut citer que des chiffres présents dans ses extraits ; sinon seuls les extraits
-  sont rendus. Sans extrait admissible : `insufficient_context`.
-- Indicateurs bancaires : `python -m app.ingestion.collector_financials build` lit les états
-  financiers publiés (normes BCT / NCT 21) et écrit `<root>/collector_financials.sqlite` (jamais
-  `financial.db`). Un chiffre est `VERIFIED` quand les identités comptables (bilan, PNB, chaîne du
-  résultat, part du groupe) tiennent exactement ; les ratios n'utilisent que des chiffres `VERIFIED`.
+  texte : une banque citée comme contrepartie n'est pas une preuve la concernant. Registre :
+  `config/issuers.json` ; un émetteur non enregistré garde le radical du nom de ses états financiers.
+- `answer` : une question chiffrée (émetteur + indicateur, FR/AR/EN) est servie par le moteur
+  financier (valeur imprimée, statut, document, page, ligne citée ; ratios, évolutions et classements
+  calculés en Decimal) ; sinon Qwen local répond sur extraits et ne peut citer que des chiffres présents
+  dans ses extraits. Sans extrait admissible : `insufficient_context`.
+- Moteur financier multi-secteur : `python -m app.ingestion.collector_financials build` lit les états
+  financiers et rapports annuels publiés (banques BCT, assurances, leasing, sociétés NCT ; français et
+  arabe) et écrit `<root>/collector_financials.sqlite` (jamais `financial.db`) : observations, toutes
+  les lignes imprimées (`line_items`), documents et contrôles. Concepts, synonymes FR/AR/EN, profils
+  sectoriels et identités : `config/financial_concepts.json` (extensible sans code). Un chiffre est
+  `VERIFIED` quand les identités comptables tiennent exactement ; les ratios n'utilisent que des
+  chiffres `VERIFIED` ; les désaccords entre documents sont signalés (`conflict` / `discrepancy`).
   Comparaisons : même date d'arrêté, même périmètre (individuel / consolidé), en TND.
+- Évaluation : `python -m app.rag_backend.collector_eval` (jeu `tests/fixtures/collector_qa_eval.json`).
 
 ## Commandes
 

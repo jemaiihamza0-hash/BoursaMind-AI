@@ -1,0 +1,126 @@
+{
+  "_doc": "Financial concepts recognised in published statements. Patterns apply to the folded label (lower case, accents, hamza and diacritics removed; 'ة' and 'ه' both accepted). A concept belongs to one statement; 'code' is the usual BCT line code (banks). 'expense': the figure is a charge (stored negative). Identities: 'total' = sum of 'parts' (a part ending with '?' is optional); 'chain' identities sum the total's predecessor and every line printed between them. Add a synonym or a concept here; no code change is needed.",
+  "profiles": {
+    "bank": {
+      "detect": ["produit net bancaire", "الناتج البنكي الصافي"],
+      "concepts": {
+        "total_assets": {"statement": "balance_sheet", "patterns": ["^total (des |de l')?actifs?$", "^total de l'actif$", "^مجموع الاصول$", "^total assets$"]},
+        "total_liabilities": {"statement": "balance_sheet", "patterns": ["^total (des |du )?passifs?$", "^مجموع الخصوم$", "^total liabilities$"]},
+        "equity": {"statement": "balance_sheet", "patterns": ["^total (des )?capitaux propres$", "^مجموع الاموال الذاتي[ةه]$", "^total (shareholders' )?equity$"]},
+        "minority_interests": {"statement": "balance_sheet", "patterns": ["interets minoritaires|part des minoritaires|ne donnant pas le controle", "(حص[ةه]|حقوق) الاقلي[ةه]", "non-controlling interests?"]},
+        "loans": {"statement": "balance_sheet", "code": "AC3", "patterns": ["^creances sur la clientele", "^loans (and advances )?to customers"]},
+        "deposits": {"statement": "balance_sheet", "code": "PA3", "patterns": ["^depots et avoirs de la clientele", "^customer deposits"]},
+        "banking_income": {"statement": "income_statement", "patterns": ["^total (des )?produits d'exploitation( bancaires?)?$", "^مجموع ايرادات الاستغلال البنكي[ةه]?$"]},
+        "banking_expenses": {"statement": "income_statement", "expense": true, "patterns": ["^total (des )?charges d'exploitation( bancaires?)?$", "^مجموع اعباء الاستغلال البنكي[ةه]?$"]},
+        "pnb": {"statement": "income_statement", "patterns": ["^produit net bancaire$", "^الناتج البنكي الصافي$", "^net banking income$"]},
+        "cost_of_risk": {"statement": "income_statement", "code": "PR5/CH4", "patterns": ["corrections? de valeurs? sur creances", "تصحيح قيم المستحقات"]},
+        "staff_costs": {"statement": "income_statement", "code": "CH6", "expense": true, "patterns": ["^frais de personnel", "^charges de personnel", "^مصاريف ?الاعوان", "^اعباء الاعوان", "^اجور وتكاليف اجتماعي"]},
+        "general_expenses": {"statement": "income_statement", "code": "CH7", "expense": true, "patterns": ["^charges generales d'exploitation", "^اعباء ?الاستغلال العام[ةه]"]},
+        "depreciation": {"statement": "income_statement", "code": "CH8", "expense": true, "patterns": ["^dotations aux amortissements", "^(مخصصات|رصيد) (ال)?استهلاكات"]},
+        "operating_income": {"statement": "income_statement", "patterns": ["^resultat d'exploitation$", "^نتيج[ةه] الاستغلال$"]},
+        "net_income": {"statement": "income_statement", "patterns": ["^resultat (net )?de l'exercice$|^resultat net (de la|du) periode$|^resultat net$|^resultat net consolide$", "^النتيج[ةه] الصافي[ةه]( (للسن[ةه] المحاسبي[ةه]|للفتر[ةه]|للشركات المندمج[ةه]))?$"]},
+        "net_income_group": {"statement": "income_statement", "patterns": ["^resultat net consolide de l'exercice$|part du groupe$|revenant au groupe", "العايد[ةه] (للشرك[ةه] المجمع[ةه]|للمجمع)|حص[ةه] المجمع"]}
+      }
+    },
+    "insurance": {
+      "detect": ["provisions techniques", "primes acquises", "primes emises", "resultat technique"],
+      "concepts": {
+        "gross_written_premiums": {"statement": "income_statement", "patterns": ["^primes emises( et acceptees)?$", "^primes brutes emises$"]},
+        "earned_premiums": {"statement": "income_statement", "patterns": ["^primes acquises( nettes de (cessions|reassurance))?$"]},
+        "claims_incurred": {"statement": "income_statement", "expense": true, "patterns": ["^charges de sinistres( nettes de (cessions|reassurance))?$"]},
+        "technical_result_non_life": {"statement": "income_statement", "patterns": ["^resultat technique de l'assurance (et/ou de la reassurance )?non[ -]vie$"]},
+        "technical_result_life": {"statement": "income_statement", "patterns": ["^resultat technique de l'assurance (et/ou de la reassurance )?vie$"]},
+        "technical_provisions": {"statement": "balance_sheet", "patterns": ["^total (des )?provisions techniques( brutes)?$"]}
+      }
+    },
+    "leasing": {
+      "detect": ["revenus de leasing", "produits de leasing", "creances de leasing", "engagements de leasing"],
+      "concepts": {
+        "leasing_revenue": {"statement": "income_statement", "patterns": ["^revenus de leasing$", "^(interets et )?revenus (nets )?de leasing( et de factoring)?$", "^total (des )?revenus de leasing"]},
+        "net_leasing_income": {"statement": "income_statement", "patterns": ["^produits? nets? de leasing( et de factoring)?$", "^produit net$"]},
+        "leasing_receivables": {"statement": "balance_sheet", "patterns": ["^creances (issues d'operations )?de leasing$", "^creances sur la clientele,? operations de leasing$"]}
+      }
+    },
+    "company": {
+      "concepts": {
+        "total_assets": {"statement": "balance_sheet", "patterns": ["^total (des |de l')?actifs?$", "^total de l'actif$", "^total general (de l')?actif$", "^مجموع الاصول$", "^total assets$"]},
+        "non_current_assets": {"statement": "balance_sheet", "patterns": ["^total (des )?actifs non courants$", "^مجموع الاصول غير الجاري[ةه]$", "^total non-current assets$"]},
+        "current_assets": {"statement": "balance_sheet", "patterns": ["^total (des )?actifs courants$", "^مجموع الاصول الجاري[ةه]$", "^total current assets$"]},
+        "cash": {"statement": "balance_sheet", "patterns": ["^liquidites et equivalents de liquidites$", "^cash and cash equivalents$"]},
+        "equity": {"statement": "balance_sheet", "patterns": ["^total (des )?capitaux propres( avant affectation| consolides| du groupe)?$", "^capitaux propres( part du groupe)?$", "^مجموع الاموال الذاتي[ةه]$", "^total (shareholders' )?equity$"]},
+        "minority_interests": {"statement": "balance_sheet", "patterns": ["^interets minoritaires$|^part des minoritaires$|ne donnant pas le controle", "(حص[ةه]|حقوق) الاقلي[ةه]"]},
+        "non_current_liabilities": {"statement": "balance_sheet", "patterns": ["^total (des )?passifs non courants$", "^total non-current liabilities$"]},
+        "current_liabilities": {"statement": "balance_sheet", "patterns": ["^total (des )?passifs courants$", "^total current liabilities$"]},
+        "total_liabilities": {"statement": "balance_sheet", "patterns": ["^total (des |du )?passifs?$", "^مجموع الخصوم$", "^total liabilities$"]},
+        "total_equity_and_liabilities": {"statement": "balance_sheet", "patterns": ["^total (des )?capitaux propres et (des |du )?passifs?$", "^total (du )?passif et (des )?capitaux propres$", "^total capitaux propres et passifs?$", "^مجموع الخصوم والاموال الذاتي[ةه]$", "^total equity and liabilities$"]},
+        "revenue": {"statement": "income_statement", "patterns": ["^revenus$", "^chiffre d'affaires( net| hors taxes)?$", "^ventes( nettes)?$", "^revenue$"]},
+        "operating_revenue": {"statement": "income_statement", "patterns": ["^total (des )?produits d'exploitation$"]},
+        "operating_expenses": {"statement": "income_statement", "expense": true, "patterns": ["^total (des )?charges d'exploitation$"]},
+        "staff_costs": {"statement": "income_statement", "expense": true, "patterns": ["^charges de personnel$", "^frais de personnel$", "^salaires et charges sociales$"]},
+        "depreciation": {"statement": "income_statement", "expense": true, "patterns": ["^dotations aux amortissements( et (aux )?provisions)?$"]},
+        "operating_income": {"statement": "income_statement", "patterns": ["^resultat d'exploitation$", "^نتيج[ةه] الاستغلال$", "^operating (income|profit)$"]},
+        "financial_expenses": {"statement": "income_statement", "expense": true, "patterns": ["^charges financieres( nettes)?$"]},
+        "pretax_income": {"statement": "income_statement", "patterns": ["^resultat des activites ordinaires avant impots?$", "^resultat avant impots?$", "^profit before tax$"]},
+        "income_tax": {"statement": "income_statement", "expense": true, "patterns": ["^impots? sur (les )?(benefices|societes|resultat)$"]},
+        "net_income": {"statement": "income_statement", "patterns": ["^resultat net( de l'exercice| de la periode| consolide)?$", "^benefice net$", "^النتيج[ةه] الصافي[ةه]( للسن[ةه] المحاسبي[ةه])?$", "^net (income|profit)( for the (year|period))?$"]},
+        "net_income_group": {"statement": "income_statement", "patterns": ["part du groupe$|revenant au groupe|attribuable aux (proprietaires|actionnaires) de la (societe )?mere"]},
+        "cash_change": {"statement": "cash_flow", "patterns": ["^variation de (la )?tresorerie$", "^variation nette de (la )?tresorerie$"]},
+        "cash_begin": {"statement": "cash_flow", "patterns": ["^tresorerie (au|en) debut de (l'exercice|la periode)$"]},
+        "cash_end": {"statement": "cash_flow", "patterns": ["^tresorerie (a|en) (la )?(cloture|fin) de (l'exercice|la periode)$"]}
+      },
+      "identities": [
+        {"name": "total assets = non-current + current assets", "total": "total_assets", "parts": ["non_current_assets", "current_assets"]},
+        {"name": "total liabilities = non-current + current liabilities", "total": "total_liabilities", "parts": ["non_current_liabilities", "current_liabilities"]},
+        {"name": "equity and liabilities = equity + liabilities", "total": "total_equity_and_liabilities", "parts": ["equity", "total_liabilities", "minority_interests?"]},
+        {"name": "total assets = total equity and liabilities", "total": "total_assets", "parts": ["total_equity_and_liabilities"]},
+        {"name": "operating income = operating revenue + operating expenses", "total": "operating_income", "parts": ["operating_revenue", "operating_expenses"]},
+        {"name": "operating income + other lines = pretax income", "chain": ["operating_income", "pretax_income"]},
+        {"name": "pretax income + other lines = net income", "chain": ["pretax_income", "net_income"]},
+        {"name": "closing cash = opening cash + change", "total": "cash_end", "parts": ["cash_begin", "cash_change"]}
+      ]
+    }
+  },
+  "questions": {
+    "_doc": "Words that name an indicator in a question (folded: lower case, no accents or hamza), FR/EN/AR. Ratios use the names of RATIOS in financial_statements.py. Add a synonym here; no code change is needed.",
+    "metrics": {
+      "pnb": ["produit net bancaire", "\\bpnb\\b", "net banking income", "الناتج البنكي"],
+      "net_income_group": ["resultat net part du groupe", "part du groupe", "attributable to (the )?(group|owners)", "حص[ةه] المجمع"],
+      "net_income": ["resultat net", "benefice net", "benefice", "net (income|profit)", "\\bprofit\\b", "النتيج[ةه] الصافي[ةه]", "الارباح"],
+      "total_assets": ["total (du )?bilan", "total (des )?actifs?", "total de l'actif", "total assets", "مجموع الاصول", "حجم الموازن[ةه]"],
+      "equity": ["capitaux propres", "fonds propres", "\\bequity\\b", "الاموال الذاتي[ةه]"],
+      "deposits": ["depots", "deposits", "الودائع"],
+      "loans": ["credits (a|accordes a) la clientele", "creances sur la clientele", "encours (des )?credits", "\\bloans\\b", "القروض", "مستحقات على الحرفاء"],
+      "cost_of_risk": ["cout du risque", "cost of risk", "كلف[ةه] المخاطر"],
+      "banking_income": ["produits d'exploitation bancaire"],
+      "operating_revenue": ["(total (des )?)?produits d'exploitation", "operating revenue"],
+      "operating_income": ["resultat d'exploitation", "operating (income|profit)", "نتيج[ةه] الاستغلال"],
+      "pretax_income": ["resultat avant impots?", "profit before tax"],
+      "revenue": ["chiffre d'affaires", "\\bca\\b", "\\brevenus?\\b", "\\bsales\\b", "\\bventes\\b", "رقم المعاملات"],
+      "staff_costs": ["(charges|frais) de personnel", "staff costs", "اعباء الاعوان", "مصاريف الاعوان"],
+      "gross_written_premiums": ["primes emises", "chiffre d'affaires assurance", "written premiums", "الاقساط"],
+      "earned_premiums": ["primes acquises", "earned premiums"],
+      "claims_incurred": ["charges de sinistres", "sinistres", "claims"],
+      "leasing_revenue": ["revenus de leasing", "leasing revenue"],
+      "cash_end": ["tresorerie (a la )?(fin|cloture)", "closing cash"],
+      "current_assets": ["actifs courants", "current assets"],
+      "current_liabilities": ["passifs courants", "current liabilities"],
+      "total_liabilities": ["total (des )?passifs?", "total liabilities", "مجموع الخصوم"]
+    },
+    "ratios": {
+      "roe_pct": ["\\broe\\b", "rentabilite des (capitaux|fonds) propres", "return on equity", "مردودي[ةه] الاموال الذاتي[ةه]"],
+      "roa_pct": ["\\broa\\b", "rentabilite des actifs", "return on assets"],
+      "cost_income_pct": ["coefficient d'exploitation", "cost[ /-]to[ /-]income", "cost[ /-]income"],
+      "loans_to_deposits_pct": ["credits? ?/ ?depots", "loans? to deposits?", "ratio de transformation"],
+      "cost_of_risk_pct": ["taux du cout du risque", "cost of risk ratio"],
+      "net_margin_pct": ["marge nette", "net margin"],
+      "operating_margin_pct": ["marge d'exploitation", "marge operationnelle", "operating margin"],
+      "equity_to_assets_pct": ["capitaux propres ?/ ?total", "equity to assets", "ratio de solvabilite simplifie"],
+      "current_ratio_x": ["liquidite generale", "current ratio"],
+      "debt_to_equity_x": ["endettement", "gearing", "debt to equity"],
+      "loss_ratio_pct": ["(ratio|taux) de sinistralite", "loss ratio"]
+    },
+    "growth": ["evolution", "croissance", "progression", "variation", "hausse", "baisse", "growth", "change", "increase", "تطور", "نمو"],
+    "compare": ["compar", "versus", "\\bvs\\b", "classement", "rank", "قارن", "مقارن[ةه]"],
+    "consolidated": ["consolid", "groupe", "المجمع"]
+  }
+}

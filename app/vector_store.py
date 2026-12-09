@@ -44,6 +44,37 @@ def open_persistent_client(path, fresh=False, **kwargs):
     return chromadb.PersistentClient(path=str(Path(path)), **kwargs)
 
 
+class StoreReader:
+    """Warm read view of one store for a reading process. Reopening drops the HNSW indexes from
+    memory (about 1.4 s to reload 130 000 vectors), so the view is reopened only when another
+    process has written: every write advances Chroma's sequence ids. Use under ``store_lock``."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self._client, self._stamp = None, None
+
+    def stamp(self):
+        import sqlite3
+
+        db = sqlite3.connect(f"file:{(self.path / 'chroma.sqlite3').as_posix()}?mode=ro", uri=True, timeout=30)
+        try:
+            return db.execute("""SELECT (SELECT max(seq_id) FROM embeddings_queue),
+                (SELECT max(seq_id) FROM max_seq_id), (SELECT count(*) FROM collections),
+                (SELECT count(*) FROM segments)""").fetchone()
+        finally:
+            db.close()
+
+    def reset(self):
+        self._client = None
+
+    def client(self):
+        stamp = self.stamp()
+        if self._client is None or stamp != self._stamp:
+            self._client = open_persistent_client(self.path, fresh=True)
+            self._stamp = stamp
+        return self._client
+
+
 @contextmanager
 def store_lock(path, timeout=LOCK_TIMEOUT):
     """Exclusive inter-process lock for one Chroma store directory."""

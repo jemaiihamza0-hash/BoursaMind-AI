@@ -71,7 +71,7 @@ def test_periods_and_amounts():
     assert {"709632", "707895"} <= numbers(TJARI["text"])
 
 
-def test_search_filters_issuer_identity_and_period(monkeypatch):
+def test_search_filters_issuer_identity_and_period(monkeypatch, tmp_path):
     documents = {
         "c1": {"id": "1", "url": "https://x.tn/biat_efd311225.pdf", "version_id": "v", "sha256": "a" * 64},
         "c2": {"id": "2", "url": "https://x.tn/bna_bank_efd311225.pdf", "version_id": "v", "sha256": "b" * 64},
@@ -102,6 +102,7 @@ def test_search_filters_issuer_identity_and_period(monkeypatch):
             return nullcontext()
 
     reader.sync = Sync()
+    reader.priority = collector_rag.InteractivePriority(tmp_path / "interactive.priority")
     monkeypatch.setattr(reader, "published", lambda: documents, raising=False)
     hits = reader.search("Produit net bancaire de la BIAT en 2025", limit=2)
     assert queried["contents"] == ["c1"]  # BNA excluded (other issuer), BIAT 2021 excluded (period)
