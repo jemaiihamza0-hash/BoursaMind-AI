@@ -108,3 +108,28 @@ def test_search_filters_issuer_identity_and_period(monkeypatch, tmp_path):
     hits = reader.search("Produit net bancaire de la BIAT en 2025", limit=2)
     assert queried["contents"] == ["c1"]  # BNA excluded (other issuer), BIAT 2021 excluded (period)
     assert [hit["page"] for hit in hits] == [4, 1]  # generic header pushed below the financial passage
+
+
+def test_tables_of_contents_and_key_phrases_steer_narrative_questions():
+    contents = "\n".join(f" 5.{i} Rubrique {i} " + "." * 40 + f" {70 + i}" for i in range(4))
+    titles = "\n".join(["RAPPORT GÉNÉRAL DES COMMISSAIRES AUX COMPTES", "RAPPORT DE GESTION DU GROUPE",
+                        "BILAN CONSOLIDÉ", "ÉTAT DE RÉSULTAT CONSOLIDÉ", "ÉTAT DE FLUX DE TRÉSORERIE",
+                        "NOTES AUX ÉTATS FINANCIERS"])
+    prose = ("Co-Commissaires aux Comptes\nLes co-commissaires aux comptes ont été nommés lors de l'assemblée "
+             "générale ordinaire tenue le 4 juillet 2023 pour la période 2023-2025.\nCabinet EXACOM\nCabinet GEM\n"
+             "Missions : certifier les comptes annuels de la banque.\nIls sont indépendants de la banque.")
+    assert collector_rag.heading_list(contents) and collector_rag.heading_list(titles)
+    assert not collector_rag.heading_list(prose)
+    assert collector_rag.key_phrases("Qui sont les commissaires aux comptes de la STB en 2024 ?") == {
+        "commissaires aux comptes"}
+    assert "commissaires aux comptes" in collector_rag.key_phrases("Who are the statutory auditors of BIAT?")
+
+
+def test_documentary_answer_must_name_the_expected_terms():
+    from app.evaluation import score
+
+    item = {"type": "documentary", "issuers": ["BIAT"], "expected": ["CMC", "PWC"]}
+    cited = [{"issuer": "BIAT"}]
+    assert score(item, {"answer": "Les cabinets CMC et PwC.", "citations": cited}) == (True, "cited")
+    assert score(item, {"answer": "Le cabinet CMC.", "citations": cited})[0] is False
+    assert score(item, {"answer": "CMC et PWC", "citations": [{"issuer": "STB"}]}) == (False, "wrong issuer")

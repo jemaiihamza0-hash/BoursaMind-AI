@@ -6,7 +6,8 @@ Two paths are measured on the same questions:
 
 A figure, ratio, growth or comparison answer is correct when every expected printed figure
 appears in it and every citation belongs to an expected issuer; a negative question is correct
-when no figure is given; a documentary one when it cites only the expected issuer. Usage:
+when no figure is given; a documentary one when it cites only the expected issuer and its
+answer names every expected term (auditors, officers), case and accents ignored. Usage:
     python -m app.evaluation [--mode answer|documentary|both] [--out file.json]
 """
 
@@ -19,6 +20,7 @@ import time
 from pathlib import Path
 
 from app.config import PROJECT_ROOT
+from app.engine.statements import fold
 
 DATASET = PROJECT_ROOT / "tests" / "fixtures" / "collector_qa_eval.json"
 YEAR = re.compile(r"^(19|20)\d{2}$")
@@ -48,8 +50,12 @@ def score(item, result):
     if item["type"] == "negative":
         return not figures_in(text), "figure given" if figures_in(text) else "abstained"
     if item["type"] == "documentary":
-        ok = bool(result.get("citations")) and attributed
-        return ok, "cited" if ok else ("wrong issuer" if result.get("citations") else "no citation")
+        if not result.get("citations"):
+            return False, "no citation"
+        if not attributed:
+            return False, "wrong issuer"
+        missing = [term for term in item["expected"] if fold(term) not in fold(text)]
+        return not missing, f"missing {missing}" if missing else "cited"
     missing = [value for value in item["expected"] if not contains(text, value)]
     ok = not missing and attributed
     return ok, "exact" if ok else ("wrong issuer" if not attributed else f"missing {missing}")

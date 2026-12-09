@@ -18,7 +18,7 @@
     "ZITOUNA": {"sector": "bank", "name": "Banque Zitouna", "aliases": ["banque zitouna", "zitouna"], "files": ["banque[_-]zitouna"], "domains": []},
     "QNB": {"sector": "bank", "name": "QNB Tunisia", "aliases": ["qnb( tunisia)?"], "files": ["(?<![a-z])qnb(?![a-z])"], "domains": []},
     "ALBARAKA": {"sector": "bank", "name": "Al Baraka Bank Tunisia", "aliases": ["al ?baraka( bank)?"], "files": ["al[_-]?baraka"], "domains": []},
-    "TSB": {"sector": "bank", "name": "Tunisian Saudi Bank", "aliases": ["tsb", "tunisian saudi bank"], "files": ["tunisian[_-]saudi[_-]bank"], "domains": []},
+    "TSB": {"sector": "bank", "name": "Tunisian Saudi Bank", "aliases": ["tsb", "tunisian saudi bank", "البنك التونسي السعودي"], "files": ["tunisian[_-]saudi[_-]bank"], "domains": []},
     "ABC": {"sector": "bank", "name": "ABC Bank", "aliases": ["abc bank"], "files": ["abc[_-]bank"], "domains": []},
     "BFPME": {"sector": "bank", "name": "BFPME", "aliases": ["bfpme"], "files": ["bfpme"], "domains": []},
     "STAR": {"sector": "insurance", "name": "STAR Assurances", "aliases": ["star( assurances)?"], "files": ["^star[_-]"], "domains": []},
