@@ -974,6 +974,73 @@ class CollectorSync:
                 size *= 4
 
 
+FINANCIALS_INTERVAL = int(os.getenv("BOURSAMIND_FINANCIALS_INTERVAL", "3600"))
+FINANCIALS_TIMEOUT = int(os.getenv("BOURSAMIND_FINANCIALS_TIMEOUT", "3600"))
+
+
+def consume_requests(sync, directory):
+    """Administrator requests queued by /admin/sync/requests (one JSON file each), processed in
+    arrival order and removed once handled; the outcome is reported in the progress journal."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return 0
+    handled = 0
+    for path in sorted(directory.glob("*.json")):
+        try:
+            request = json.loads(path.read_text(encoding="utf-8"))
+            ident = request["document"]
+            if request.get("action") != "reprocess":
+                raise ValueError("unsupported_action")
+            outcome = sync.reconcile_document(ident)
+            sync.progress("admin_request_done", document=ident, status=outcome["status"])
+        except (ValueError, KeyError, TypeError) as exc:
+            sync.progress("admin_request_rejected", request=path.name, error=str(exc)[:120])
+        path.unlink(missing_ok=True)
+        handled += 1
+    return handled
+
+
+def published_signature(sync):
+    with sync.reading() as db:
+        rows = db.execute("""SELECT document, version, collection FROM collector_documents
+            WHERE scope=? AND status='published' ORDER BY document""", (sync.scope,)).fetchall()
+    return digest(json.dumps(rows).encode())
+
+
+def refresh_financials(sync, root, force=False):
+    """Rebuild collector_financials.sqlite when the published corpus changed, at most once per
+    BOURSAMIND_FINANCIALS_INTERVAL, in a child process (memory and crashes stay isolated). The
+    previous store is kept as collector_financials.previous.sqlite; the swap is atomic."""
+    root = Path(root)
+    marker = root / "financials.signature"
+    target = root / "collector_financials.sqlite"
+    signature = published_signature(sync)
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = {}
+    if not force and (previous.get("signature") == signature
+                      or time.time() - previous.get("at", 0) < FINANCIALS_INTERVAL and target.exists()):
+        return None
+    sync.progress("financials_build_start")
+    if target.exists():
+        import sqlite3
+
+        with sqlite3.connect(f"file:{target.as_posix()}?mode=ro", uri=True) as source,                 sqlite3.connect(root / "collector_financials.previous.sqlite") as backup:
+            source.backup(backup)
+    result = subprocess.run([sys.executable, "-m", "app.engine.store", "build", "--root", str(root)],
+                            capture_output=True, timeout=FINANCIALS_TIMEOUT,
+                            cwd=str(Path(__file__).resolve().parents[2]))
+    if result.returncode:
+        sync.progress("financials_build_failed", message=result.stderr.decode("utf-8", "replace")[-200:])
+        return None
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"signature": signature, "at": time.time()}), encoding="utf-8")
+    os.replace(temporary, marker)
+    sync.progress("financials_build_complete")
+    return signature
+
+
 def stop_on_sigterm():
     """`docker stop` / systemd send SIGTERM: stop like Ctrl+C. The open batch transaction
     rolls back, the isolated extraction child is killed, and the next start resumes from the
@@ -1082,8 +1149,10 @@ def main():
             try:
                 while True:
                     try:
+                        consume_requests(sync, root / "requests")
                         sync.reconcile(args.batch_size)
                         sync.sync_once()
+                        refresh_financials(sync, root)
                     except Exception as exc:  # no single failure may stop the worker
                         try:
                             attempt = sync.note_failure(exc)
