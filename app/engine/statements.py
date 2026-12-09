@@ -93,8 +93,21 @@ EXPENSES = {metric for profile in PROFILES.values() for metric, spec in profile[
 LABEL_NOTE = re.compile(r"\s*\((?:notes?\s*)?[a-z]{0,3}[ .-]?\d+(?:[.-]\d+)*\)$")
 UNITS = [(r"milliers? de dinars|mille dinars|1[ .]?000 (dt|dinars|tnd)|\bk ?\.? ?tnd\b|\bkdt\b|\bmdt\b"
           r"|milliers de dt|en millier|(الف|الاف|بالاف) (دينار|الدنانير)|(?<![\u0621-\u064a])ا\.\s?د\.\s?ت|الوحد[ةه]\W{0,4}(1 ?000|000 ?1) ?دينار", 1000),
+         (r"(دينار|الدنانير) (الف|الاف)(?![ء-ي])", 1000),  # Arabic in visual order
          (r"millions? de dinars|\bmtnd\b|\ben md\b|(مليون|ملايين|بملايين) (دينار|الدنانير)", 1_000_000),
-         (r"\ben dinars\b|\(en dt\)|\ben dt\b|\ben tnd\b|exprimee?s? (en )?(dinars?|tnd|dt)\b|unite ?: ?dinar|الوحد[ةه]\W{0,4}دينار|بالدينار", 1)]
+         (r"\ben dinars?( tunisiens?)?\b|\(en dt\)|\ben dt\b|\ben tnd\b|exprimee?s? (en )?(dinars?|tnd|dt)\b|unite ?: ?(en )?dinar|الوحد[ةه]\W{0,4}دينار|بالدينار", 1)]
+# The unit a document declares for its statements elsewhere than on the statement page
+# ("les états financiers sont présentés en dinar tunisien", "unité : en dinars").
+DECLARED_UNITS = [(r"(exprime|presente|libelle)e?s? en (milliers de (dinars|dt|tnd)|kdt|ktnd|mille dinars)", 1000),
+                  (r"(exprime|presente|libelle)e?s? en (dinars?|dt|tnd)\b(?! ?(1[ .]?000|000))"
+                   r"|unite ?: ?(en )?dinars?\b|monnaie (fonctionnelle|de presentation)[^.]{0,40}dinars?", 1)]
+# Amounts printed in dinars with millimes ("5 577 515,245") are read in millimes.
+MILLIMES = re.compile(r"(?<![\d,.])(\d{1,3}(?: \d{3})*),(\d{3})(?![\d,])")
+# A page is in millimes when its grouped amounts carry them ("5 577 515,245"); a few small
+# three-decimal figures (earnings per share "1,694") do not make it so.
+GROUPED_MILLIMES = re.compile(r"(?<![\d,.])\d{1,3}(?: \d{3})+,\d{3}(?![\d,])")
+GROUPED_WHOLE = re.compile(r"(?<![\d,.])\d{1,3}(?: \d{3})+(?![\d,.]| \d)")
+COMMA_THOUSANDS = re.compile(r"\d,\d{3},\d{3}")
 CODE = re.compile(r"\b(AC|PA|CP|PR|CH|HB)\s?(\d{1,2})(?:\s?[/-]\s?CH\s?(\d{1,2}))?\b")
 NOTE = re.compile(r"\(\s*(?:note\s*\d+(?:[-.]\d+)*|\d+(?:[-.]\d+)+)\s*\)|\bnotes?\s+\d+(?:[-.]\d+)*", re.I)
 BARE_NOTE = re.compile(r"(?<!\S)(?:[IVX]{1,4}(?:-\d+(?:[-.]\d+)*)?|\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)(?=\s)")
@@ -108,7 +121,7 @@ GROSS = re.compile(r"\bbrut\b.{0,80}\b(amort|provisions?|depreciation|cessions?|
 TAIL = re.compile(r"(?:(?<=\s)|^)((?:\(\s*\d[\d\s]*\)|-|\d+)(?:\s+(?:\(\s*\d[\d\s]*\)|-|\d+))*)\s*$")
 MONTHS = {"janv": 1, "fevr": 2, "fev": 2, "mars": 3, "avr": 4, "mai": 5, "juin": 6, "juil": 7, "aout": 8,
           "sept": 9, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
-FULL_DATE = re.compile(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})"
+FULL_DATE = re.compile(r"(\d{1,2}) ?[/.-] ?(\d{1,2}) ?[/.-] ?(\d{4})"
                        r"|(\d{1,2}) (janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre"
                        r"|novembre|decembre) (\d{4})"
                        r"|(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})"
@@ -116,6 +129,10 @@ FULL_DATE = re.compile(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})"
 AR_MONTHS = {"جانفي": 1, "فيفري": 2, "مارس": 3, "افريل": 4, "ماي": 5, "جوان": 6, "جويلية": 7, "جويليه": 7,
              "اوت": 8, "سبتمبر": 9, "اكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12}
 SHORT_DATE = re.compile(r"\b(janv|fevr?|mars|avr|mai|juin|juil|aout|sept?|oct|nov|dec)\.?[- ]?(\d{4}|\d{2})\b")
+# Month names in full ("Décembre 2025"), only for headers spread over several lines: on one line
+# they also match a title ("du 1er janvier 2025 au 31 décembre 2025").
+MONTH_YEAR = re.compile(r"\b(janv|fevr?|mars|avr|mai|juin|juil|aout|sept?|oct|nov|dec)"
+                        r"(?:ier|rier|il|let|embre|obre)?\.?[- ]?(\d{4}|\d{2})\b")
 YEAR = re.compile(r"(?<![\d/.,-])(20\d{2})(?![\d/.,])")
 
 
@@ -174,23 +191,55 @@ def columns(text):
                     break
                 found += dates
             return found[:6], variation
-    # No single header line: month-end dates of the short header lines, prose excluded.
+    # No single header line: month-end dates of the short header lines, prose excluded
+    # ("Fin Décembre / 2025 / Fin Décembre / 2024" printed over several lines).
     header = fold(" ".join(line for line in normalize(text[:2500]).splitlines()
                            if len(re.sub(r"[^a-z]", "", fold(line))) < 80))
-    return list(dict.fromkeys(_full_dates(header)))[:6], variation
+    found = list(dict.fromkeys(_full_dates(header)))
+    if len(found) < 2:
+        months = list(dict.fromkeys(month_end(int(year) + (2000 if len(year) == 2 else 0), _month(word))
+                                    for word, year in MONTH_YEAR.findall(header)))
+        if len(months) >= 2:
+            found = months
+    return found[:6], variation
 
 
+def declared_unit(pages):
+    """The unit the document declares for its statements (notes, headers of other pages), when
+    it declares exactly one; None otherwise."""
+    scales = {value for _, text in pages for pattern, value in DECLARED_UNITS if re.search(pattern, fold(text))}
+    return scales.pop() if len(scales) == 1 else None
+
+
+PRIMARY_TITLE = re.compile(r"\bbilan\b|etats? (de|des|du) (resultat|flux|engagements)|compte de resultat"
+                           r"|flux de tresorerie|الموازن|النتائج|التدفقات")
 AR_HEADER = re.compile(r"(ديسمبر|جوان)\s?\d{4}.{0,40}(ديسمبر|جوان)\s?\d{4}")
 
 
-def page_context(text, closing=None):
+def page_context(text, closing=None, document_unit=None):
     """closing: the document's closing date (from its identity). Digits printed next to Arabic
     words are often stored in visual order by the PDF ("5202" for 2025), so for an Arabic annual
     statement whose column header carries two unreadable or non-consecutive years, the columns
     are the closing date and the previous year-end; `period_source` records it and the value is
-    then corroborated against the previous year's own statement."""
+    then corroborated against the previous year's own statement.
+
+    document_unit: the unit the document declares elsewhere, used when a primary statement page
+    states none (`unit_source` records it); a note table without a unit may be in another one.
+    A page whose grouped amounts carry millimes ("1 234,567") is read in millimes: its scale is
+    the unit divided by 1000, so identities stay exact. Only on a page that itself declares
+    dinars: elsewhere "1 234,567" may be thousands with three decimals."""
     head = fold(text[:2500])
     scale = next((value for pattern, value in UNITS if re.search(pattern, head)), None)
+    unit_source = "page" if scale else None
+    if (scale is None and document_unit and PRIMARY_TITLE.search(head[:300])
+            and not re.search(r"notes? (aux|sur les|annexes)|^\W*note\s*(n\W{0,2})?\d", head[:200])):
+        scale, unit_source = document_unit, "document"
+    body = normalize(text)
+    grouped = len(GROUPED_MILLIMES.findall(body))
+    millimes = (scale == 1 and unit_source == "page" and grouped >= 6
+                and grouped >= len(GROUPED_WHOLE.findall(body)) and not COMMA_THOUSANDS.search(body))
+    if millimes:
+        scale = Decimal(scale) / 1000
     periods, variation = columns(text)
     source = "header"
     if (closing and (closing.month, closing.day) == (12, 31) and ARABIC_TEXT.search(head)
@@ -199,6 +248,7 @@ def page_context(text, closing=None):
                      and periods[1] == date(closing.year - 1, 12, 31))):
         periods, source = [closing, date(closing.year - 1, 12, 31)], "document"
     return {"scale": scale, "periods": periods, "variation": variation, "period_source": source,
+            "unit_source": unit_source, "millimes": millimes,
             "scope": "consolidated" if re.search(r"consolid|المجمع", head) else "standalone"}
 
 
@@ -241,12 +291,14 @@ def _spread(values):
     return sum(abs(math.log10(a) - math.log10(b)) for a, b in zip(present, present[1:]))
 
 
-def amounts(line, width, variation, gross=False, trailing_note=False):
+def amounts(line, width, variation, gross=False, trailing_note=False, millimes=False):
     """Possible amount tuples (one value per column) at the end of a line, best first, and the label.
     gross: the table prints gross, depreciation and net for the current period before the prior
     net (assets of an insurer or an industrial company); the net columns are kept when
-    gross - depreciation = net."""
+    gross - depreciation = net. millimes: amounts carry three decimals, read as millimes."""
     body = NOISE.sub(" ", BARE_NOTE.sub(" ", NOTE.sub(" ", CODE.sub(" ", latin_codes(normalize(line)))))).rstrip()
+    if millimes:
+        body = MILLIMES.sub(r"\1 \2", body)
     body = MINUS.sub(r"(\1)", body)  # "-25 776 609" (sign glued to the amount) is "(25 776 609)"
     scored, label = {}, None
     for variant in dict.fromkeys((body, SPACED_MINUS.sub(r"(\1)", body))):
@@ -301,11 +353,13 @@ def canonical_code(match):
     return f"{code}/CH{int(match.group(3))}" if match.group(3) else code
 
 
-def parse_page(text, page, closing=None):
-    """Statement rows: label, NCT code and the possible amount readings."""
-    context = page_context(text, closing)
+def parse_page(text, page, closing=None, document_unit=None):
+    """Statement rows: label, NCT code and the possible amount readings. The intermediate
+    management balances (soldes intermédiaires de gestion) print three blocks of columns side by
+    side on each line and restate the income statement: they are not read."""
+    context = page_context(text, closing, document_unit)
     width = len(context["periods"])
-    if context["scale"] is None or width < 2:
+    if context["scale"] is None or width < 2 or "soldes intermediaires de gestion" in fold(text[:300]):
         return context, []
     rows, pending, pending_code = [], "", None
     gross = bool(GROSS.search(fold(text[:2500])))
@@ -317,7 +371,8 @@ def parse_page(text, page, closing=None):
         visual = VISUAL.match(line)
         if visual:  # stored in visual order: the amounts lead and are in the header's (visual) order
             line = f"{visual.group(3)} {visual.group(1)}"
-        options, label = amounts(line, width, context["variation"], gross, trailing_note=bool(visual))
+        options, label = amounts(line, width, context["variation"], gross, trailing_note=bool(visual),
+                                 millimes=context["millimes"])
         label = re.sub(r"^[\s\-:.]+", "", label).strip()
         if not options:
             pending, pending_code = (pending + " " + label).strip()[-200:], pending_code or code
@@ -334,13 +389,21 @@ def parse_page(text, page, closing=None):
 
 def match_concepts(rows, concepts):
     """The first row whose label names the concept; failing that, the row carrying the concept's
-    usual code, unless its label names another concept (issuers do not all number lines alike)."""
+    usual code, unless its label names another concept (issuers do not all number lines alike).
+    An Arabic label may be stored in visual order, its words reversed: both orders are read."""
+    def readings(row):
+        label = row["label"]
+        return (label, " ".join(reversed(label.split()))) if ARABIC_TEXT.search(label) else (label,)
+
+    def says(spec, row):
+        return any(spec["pattern"].search(text) for text in readings(row))
+
     def named(row):
-        return any(spec["pattern"].search(row["label"]) for spec in concepts.values())
+        return any(says(spec, row) for spec in concepts.values())
 
     found = {}
     for metric, spec in concepts.items():
-        row = (next((r for r in rows if spec["pattern"].search(r["label"])), None)
+        row = (next((r for r in rows if says(spec, r)), None)
                or next((r for r in rows if spec.get("code") and r["code"] == spec["code"] and not named(r)), None))
         if row:
             found[metric] = row
@@ -543,15 +606,21 @@ def verify_declared(rows, found, width, charges_positive, identities):
     return chosen, verified, checks
 
 
-def statement_observations(pages, closing=None, profile=None, line_items=None):
+def stored_scale(scale):
+    """Scale as stored (SQLite, JSON): an integer, or the millime fraction."""
+    return int(scale) if scale >= 1 else float(scale)
+
+
+def statement_observations(pages, closing=None, profile=None, line_items=None, document_unit=None):
     """pages: list of (page_number, text); closing: the document's closing date when its identity
-    gives one; profile: bank, insurance, leasing or company (detected when omitted). Returns
-    observations and identity checks; every statement line is appended to `line_items`."""
+    gives one; profile: bank, insurance, leasing or company (detected when omitted);
+    document_unit: the unit the document declares (see declared_unit). Returns observations and
+    identity checks; every statement line is appended to `line_items`."""
     observations, checks = [], []
     profile = profile or profile_of(pages)
     concepts = concepts_of(profile)
     for page, text in pages:
-        context, rows = parse_page(text, page, closing)
+        context, rows = parse_page(text, page, closing, document_unit)
         width = len(context["periods"])
         first = lambda row: row["options"][0][0] or 0
         if profile == "bank":
@@ -585,19 +654,19 @@ def statement_observations(pages, closing=None, profile=None, line_items=None):
                     line_items.append({"page": page, "label": row["label"], "code": row["code"],
                                        "raw": row["raw"][:200], "period": period.isoformat(),
                                        "value": str(Decimal(value) * context["scale"]) if context["scale"] else None,
-                                       "printed": value, "scale": context["scale"], "metric": metric,
+                                       "printed": value, "scale": stored_scale(context["scale"]), "metric": metric,
                                        "scope": context["scope"], "profile": profile})
                 if not metric:
                     continue
-                note = None
+                note = "unit declared elsewhere in the document" if context["unit_source"] == "document" else None
                 if metric in EXPENSES:
                     value = -abs(value)
                 elif metric == "cost_of_risk" and id(row) not in chosen and charges_positive:
-                    value, note = -value, "sign taken from the statement's charge convention"
+                    value, note = -value, "; ".join(filter(None, (note, "sign taken from the statement's charge convention")))
                 observations.append({
                     "metric": metric, "statement": concepts[metric]["statement"], "scope": context["scope"],
                     "period": period.isoformat(), "value": str(Decimal(value) * context["scale"]),
-                    "printed": value, "scale": context["scale"], "currency": "TND", "page": page,
+                    "printed": value, "scale": stored_scale(context["scale"]), "currency": "TND", "page": page,
                     "raw": row["raw"][:200], "note": note, "period_source": context["period_source"],
                     "profile": profile,
                     "status": "VERIFIED" if (metric, column) in verified else "EXTRACTED"})

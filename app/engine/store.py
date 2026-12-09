@@ -27,7 +27,8 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from app.engine.statements import GROWTH, PROFILES, RATIOS, fold, ratios, statement_observations
+from app.engine.statements import (GROWTH, PROFILES, RATIOS, declared_unit, fold, ratios,
+                                   statement_observations)
 from app.issuers import ISSUERS, display_name, document_issuer, sector, statement_stem
 
 CORPUS = "collector-corpus"
@@ -172,7 +173,8 @@ def build(root, issuers=None):
         candidates = [(page, text) for page, text in pages if STATEMENT_PAGE.search(fold(text))]
         closing, scope = declared_closing(meta), declared_scope(meta)
         lines = []
-        observations, checks = statement_observations(candidates, closing, line_items=lines)
+        observations, checks = statement_observations(candidates, closing, line_items=lines,
+                                                      document_unit=declared_unit(pages))
         profile = (observations or lines or [{"profile": None}])[0]["profile"]
         issuer_sector = sector(issuer) if issuer in ISSUERS else (profile or "unknown")
         identity = (kind, closing.isoformat() if closing else None, meta["id"], meta["version_id"],
@@ -236,7 +238,10 @@ class Financials:
 
     def selected(self, issuer, scope):
         """{(metric, period): observation} with the best-supported figure per key, and the
-        disagreements: 'conflict' when two VERIFIED figures differ, 'discrepancy' otherwise."""
+        disagreements: 'conflict' when two VERIFIED figures differ, 'discrepancy' otherwise. A
+        figure contradicted by a verified figure of a document of the same kind (statements against
+        statements) is marked `contested` and stays out of the ratios; a management report's summary
+        does not outweigh the audited statements, but the conflict is reported."""
         rows = self._rows("SELECT * FROM observations WHERE issuer=? AND scope=?", (issuer, scope))
         rank = lambda row: (row["status"] == "VERIFIED", row["kind"] == "statements",
                             row["closing"] == row["period"], row["version"] or "")
@@ -248,13 +253,16 @@ class Financials:
             elif Decimal(row["value"]) == Decimal(best[key]["value"]):
                 agreeing[key].add(row["document"])
             elif row["document"] != best[key]["document"]:
+                conflict = row["status"] == best[key]["status"] == "VERIFIED"
+                best[key]["contested"] = best[key].get("contested") or (conflict and row["kind"] == best[key]["kind"])
                 disagreements.append({
                     "metric": key[0], "period": key[1], "kept": best[key]["value"], "kept_status": best[key]["status"],
                     "kept_source": best[key]["source"], "other": row["value"], "other_status": row["status"],
                     "other_source": row["source"],
-                    "severity": "conflict" if row["status"] == best[key]["status"] == "VERIFIED" else "discrepancy"})
+                    "severity": "conflict" if conflict else "discrepancy"})
         for key, row in best.items():
             row["corroborated_by"] = len(agreeing[key])
+            row.setdefault("contested", False)
         return best, disagreements
 
     def scopes(self, issuer):
@@ -273,9 +281,9 @@ class Financials:
         metrics = {metric: self._public(best[(metric, period)]) for metric in METRICS if (metric, period) in best}
         if not metrics:
             return head | {"period": period, "status": "no_data", "available_periods": periods}
-        # Ratios use cross-checked figures only.
+        # Ratios use cross-checked, uncontested figures only.
         values = {key: (Decimal(row["value"]), row["status"]) for key, row in best.items()
-                  if row["status"] == "VERIFIED"}
+                  if row["status"] == "VERIFIED" and not row["contested"]}
         return head | {
             "period": period, "prior_period": prior, "currency": "TND",
             "unit": "TND (values converted from the printed unit)", "status": "ok", "metrics": metrics,
@@ -300,6 +308,7 @@ class Financials:
             if previous and previous["value"] > 0:
                 change = round(float((value / Decimal(str(previous["value"])) - 1) * 100), 2)
             points.append({"period": period, "value": float(value), "status": row["status"],
+                           "contested": row["contested"],
                            "change_pct": change, "corroborated_by": row["corroborated_by"], "source": row["source"],
                            "page": row["page"]})
         return {"issuer": issuer, "name": display_name(issuer), "scope": scope, "currency": "TND",
@@ -452,9 +461,11 @@ class Financials:
 
     @staticmethod
     def _public(row):
-        return {"value": float(Decimal(row["value"])), "printed": int(row["printed"]), "scale": row["scale"],
+        return {"value": float(Decimal(row["value"])), "value_exact": row["value"], "printed": int(row["printed"]),
+                "scale": row["scale"],
                 "status": row["status"], "statement": row["statement"], "page": row["page"], "raw": row["raw"],
                 "period_source": row["period_source"], "corroborated_by": row.get("corroborated_by", 1),
+                "contested": row.get("contested", False),
                 "source": row["source"], "document": row["document"], "version": row["version"], "kind": row["kind"]}
 
 

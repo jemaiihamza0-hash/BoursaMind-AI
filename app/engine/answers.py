@@ -131,6 +131,22 @@ def _amount(value, lang):
     return f"{value:,}".replace(",", " ") if lang != "en" else f"{value:,}"
 
 
+def _printed(figure, lang):
+    """The figure as printed, with its unit. Amounts printed with millimes keep their three
+    decimals ("843 357 465,345 dinars")."""
+    if figure["scale"] < 1:
+        units, millimes = divmod(abs(int(figure["printed"])), 1000)
+        sign = "-" if int(figure["printed"]) < 0 else ""
+        mark = "." if lang == "en" else ","
+        return f"{sign}{_amount(units, lang)}{mark}{millimes:03d}", UNITS[lang][1]
+    return _amount(figure["printed"], lang), UNITS[lang].get(figure["scale"], f"x{figure['scale']} TND")
+
+
+CONTESTED = {"fr": "contredite par un autre document vérifié, exclue des ratios",
+             "en": "contradicted by another verified document, excluded from ratios",
+             "ar": "تناقضها وثيقة أخرى مُتحقَّق منها، مستبعدة من النسب"}
+
+
 def _date(period, lang):
     year, month, day = period.split("-")
     return f"{year}-{month}-{day}" if lang == "en" else f"{day}/{month}/{year}"
@@ -146,9 +162,10 @@ def _citation(issuer, figure):
 
 
 def _figure_sentence(issuer_name, key, figure, period, scope, lang, prior=None, prior_period=None):
-    value = _amount(figure["printed"], lang)
-    unit = UNITS[lang].get(figure["scale"], f"x{figure['scale']} TND")
+    value, unit = _printed(figure, lang)
     status = STATUS[lang][figure["status"]]
+    if figure.get("contested"):
+        status += {"ar": "، "}.get(lang, ", ") + CONTESTED[lang]
     when, where = _date(period, lang), SCOPES[lang][scope]
     if lang == "en":
         text = f"{_name(key, lang).capitalize()} of {issuer_name} at {when} ({where}): {value} {unit} ({status})"
@@ -160,7 +177,7 @@ def _figure_sentence(issuer_name, key, figure, period, scope, lang, prior=None, 
         change = None
         if prior["value"] > 0:
             change = (Decimal(str(figure["value"])) / Decimal(str(prior["value"])) - 1) * 100
-        before = f"{_amount(prior['printed'], lang)} {UNITS[lang].get(prior['scale'], '')}"
+        before = " ".join(_printed(prior, lang))
         shift = f"{change:+.2f} %".replace(".", "," if lang == "fr" else ".") if change is not None else ""
         text += {"fr": f", contre {before} au {_date(prior_period, lang)}" + (f" ({shift})" if shift else ""),
                  "en": f", against {before} at {_date(prior_period, lang)}" + (f" ({shift})" if shift else ""),

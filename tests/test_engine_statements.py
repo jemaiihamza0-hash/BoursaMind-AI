@@ -159,6 +159,21 @@ def test_store_corroborates_and_reports_disagreements(tmp_path):
     assert history[1]["change_pct"] == 10.0
     issues = store.inconsistencies("BTL")["disagreements"]
     assert [(d["period"], d["other"], d["severity"]) for d in issues] == [("2024-12-31", "1200000", "conflict")]
+    assert history[0]["contested"] and not history[1]["contested"]
+
+
+def test_contested_figure_is_flagged_and_left_out_of_ratios(tmp_path):
+    store = _store(tmp_path, [
+        ("BTL", "net_income", "2025-12-31", "50000", "VERIFIED", "ef2025", "2025-12-31"),
+        ("BTL", "net_income", "2025-12-31", "60000", "VERIFIED", "report", None),
+        ("BTL", "total_assets", "2025-12-31", "1100000", "VERIFIED", "ef2025", "2025-12-31"),
+        ("BTL", "equity", "2025-12-31", "200000", "VERIFIED", "ef2025", "2025-12-31"),
+        ("BTL", "total_assets", "2024-12-31", "1000000", "VERIFIED", "ef2025", "2025-12-31"),
+        ("BTL", "equity", "2024-12-31", "180000", "VERIFIED", "ef2025", "2025-12-31")])
+    profile = store.profile("BTL", "2025")
+    assert profile["metrics"]["net_income"]["contested"] is True
+    assert "equity_to_assets_pct" in profile["ratios"]
+    assert not any(name in profile["ratios"] for name in ("roa_pct", "roe_pct"))  # need net income
 
 
 def test_statement_lines_are_searchable(tmp_path):
