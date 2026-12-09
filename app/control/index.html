@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BoursaMind AI — Contrôle</title>
+<link rel="stylesheet" href="control.css">
+<script src="control.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>BoursaMind AI <span>console d'administration</span></h1>
+  <div id="who" hidden><span id="who-name"></span> <button id="logout" type="button">Déconnexion</button></div>
+</header>
+
+<section id="login" class="panel narrow">
+  <h2>Connexion administrateur</h2>
+  <p class="muted">Clé API administrateur (créée avec <code>python -m app.api.keys create-client --kind admin</code>).
+    Elle est échangée contre une session ; elle n'est pas conservée par le navigateur.</p>
+  <form id="login-form">
+    <input id="login-key" type="password" autocomplete="off" placeholder="bm9_…" required minlength="10" maxlength="120">
+    <button type="submit">Se connecter</button>
+  </form>
+  <p id="login-error" class="error" role="alert"></p>
+</section>
+
+<nav id="tabs" hidden>
+  <button data-tab="overview" class="active">Vue d'ensemble</button>
+  <button data-tab="documents">Documents</button>
+  <button data-tab="errors">Erreurs</button>
+  <button data-tab="financials">Finances</button>
+  <button data-tab="clients">Clés API &amp; quotas</button>
+  <button data-tab="usage">Utilisation</button>
+  <button data-tab="audit">Audit</button>
+</nav>
+
+<main id="app" hidden>
+  <section data-panel="overview" class="panel">
+    <div class="toolbar"><button id="refresh" type="button">Actualiser</button><span id="refreshed" class="muted"></span></div>
+    <div id="overview-cards" class="cards"></div>
+    <h3>Modèles installés (Ollama)</h3>
+    <table id="models"></table>
+  </section>
+
+  <section data-panel="documents" class="panel" hidden>
+    <form id="doc-filter" class="toolbar">
+      <select id="doc-status">
+        <option value="">Tous les statuts</option>
+        <option>published</option><option>awaiting_extraction</option><option>withdrawn</option>
+        <option>original_missing</option><option value="quarantined:insufficient_text">quarantined:insufficient_text</option>
+        <option value="quarantined:extraction_failed">quarantined:extraction_failed</option>
+        <option value="quarantined:processing_failed">quarantined:processing_failed</option>
+      </select>
+      <input id="doc-q" placeholder="Titre, URL, émetteur…" maxlength="100">
+      <button type="submit">Filtrer</button>
+    </form>
+    <table id="documents"></table>
+    <div class="toolbar"><button id="doc-prev" type="button">◀</button><button id="doc-next" type="button">▶</button></div>
+    <pre id="document-detail" hidden></pre>
+  </section>
+
+  <section data-panel="errors" class="panel" hidden>
+    <h3>Échecs de traitement</h3><table id="failures"></table>
+    <h3>Documents isolés</h3><table id="quarantined"></table>
+  </section>
+
+  <section data-panel="financials" class="panel" hidden>
+    <div id="fin-build" class="cards"></div>
+    <h3>Couverture par secteur</h3><table id="sectors"></table>
+    <h3>Conflits (valeurs contradictoires, exclues des calculs fiables)</h3><table id="conflicts"></table>
+  </section>
+
+  <section data-panel="clients" class="panel" hidden>
+    <h3>Clients</h3><table id="clients"></table>
+    <h3>Nouveau client</h3>
+    <form id="client-form" class="grid">
+      <label>Nom <input name="name" required maxlength="100"></label>
+      <label>Responsable <input name="owner" required maxlength="120"></label>
+      <label>Type <select name="kind"><option value="service">service (Platform)</option>
+        <option value="external">externe</option><option value="admin">administrateur</option></select></label>
+      <label>Requêtes/min <input name="rpm" type="number" min="1" max="600" value="60"></label>
+      <label>Requêtes/jour <input name="daily" type="number" min="1" max="200000" value="2000"></label>
+      <label>Concurrence modèle <input name="concurrency" type="number" min="1" max="4" value="1"></label>
+      <fieldset id="scope-boxes"><legend>Permissions</legend></fieldset>
+      <button type="submit">Créer le client et sa clé</button>
+    </form>
+    <div id="token" class="token" hidden>
+      <p>Clé créée — copiez-la maintenant, elle ne sera plus affichée :</p>
+      <code id="token-value"></code> <button id="token-hide" type="button">Masquer</button>
+    </div>
+    <pre id="client-detail" hidden></pre>
+    <p id="client-error" class="error" role="alert"></p>
+  </section>
+
+  <section data-panel="usage" class="panel" hidden><table id="usage"></table></section>
+  <section data-panel="audit" class="panel" hidden><table id="audit"></table></section>
+</main>
+</body>
+</html>

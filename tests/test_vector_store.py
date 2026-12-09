@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from app.vector_store import raise_windows_index_cache_limit
+from app.retrieval.vector_store import raise_windows_index_cache_limit
 
 
 @pytest.mark.skipif(os.name != "nt", reason="The stdio-sized HNSW cache limit only exists on Windows")
@@ -16,7 +16,7 @@ def test_windows_index_cache_limit_is_raised_for_legacy_stores():
 def test_store_lock_is_exclusive_and_released(tmp_path):
     import pytest
 
-    from app.vector_store import store_lock
+    from app.retrieval.vector_store import store_lock
 
     with store_lock(tmp_path):
         with pytest.raises(TimeoutError):
@@ -32,7 +32,7 @@ def test_store_reader_keeps_a_warm_view_until_another_process_writes(tmp_path):
 
     import chromadb
 
-    from app.vector_store import StoreReader, open_persistent_client
+    from app.retrieval.vector_store import StoreReader, open_persistent_client
 
     store = tmp_path / "vectors"
     writer = open_persistent_client(store).get_or_create_collection("col")

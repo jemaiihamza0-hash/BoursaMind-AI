@@ -4,8 +4,9 @@ import json
 
 import pytest
 
-from app.rag_backend import collector_rag, ollama_client
-from app.rag_backend.collector_rag import compatible, document_years, grounded_answer, numbers, years_in_question
+from app import llm as ollama_client
+from app.retrieval import corpus as collector_rag
+from app.retrieval.corpus import compatible, document_years, grounded_answer, numbers, years_in_question
 
 BIAT = {"text": "Produit net bancaire 1 594 799 1 489 006", "source": "https://x.tn/files/biat_efd311225.pdf",
         "title": None, "issuer": "BIAT", "page": 4, "document": "d1", "version": "v1", "sha256": "a" * 64}

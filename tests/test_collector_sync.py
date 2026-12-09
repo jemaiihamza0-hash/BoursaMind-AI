@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.ingestion.collector_sync import CollectorSync, digest, extract
-from app.ingestion.ingestion_catalog import IngestionCatalog
+from app.ingestion.catalog import IngestionCatalog
 
 
 def test_inventory_replays_concurrent_change(tmp_path, monkeypatch):
@@ -148,7 +148,7 @@ def test_formats_and_abstention():
 
 @pytest.mark.skipif(os.getenv("COLLECTOR_TEST_OLLAMA") != "1", reason="opt-in local models")
 def test_local_ollama_with_chroma(tmp_path):
-    from app.ingestion.chroma_ingest import embed_texts
+    from app.ingestion.collector_sync import embed_texts
 
     passage = "The documentary fixture records that the archive opens on Tuesday."
     question = "On which day does the archive open?"

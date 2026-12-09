@@ -10,7 +10,7 @@ import pytest
 
 from app.ingestion import collector_sync
 from app.ingestion.collector_sync import CORPUS, CollectorSync, Quarantine, digest, priority
-from app.ingestion.ingestion_catalog import IngestionCatalog
+from app.ingestion.catalog import IngestionCatalog
 
 CONFIG = {"provider": {"id": "collector-pro", "trusted": True},
           "scope": {"kinds": ["pdf", "txt", "html", "xlsx"]}}
@@ -159,28 +159,6 @@ def test_xlsx_uses_collector_text_per_sheet(world):
     assert [hit["method"] for hit in sync.search("indicateurs")] == ["collector"]
 
 
-def test_legacy_collections_are_consolidated_without_reembedding(world):
-    api, sync = world
-    raw = b"Legacy documentary text that was embedded before the single corpus existed."
-    meta = api.add("doc", raw, kind="txt")
-    sync.inventory()
-    sync.reconcile()
-    name = statuses(sync) and sync.vectors.get_collection(CORPUS).get(include=["metadatas"])["metadatas"][0]["content"]
-    # Rebuild the pre-M03 layout: one collection per content, no corpus.
-    stored = sync.vectors.get_collection(CORPUS).get(include=["embeddings", "documents", "metadatas"])
-    sync.vectors.delete_collection(CORPUS)
-    sync._corpus = None
-    legacy = sync.vectors.create_collection(name, configuration={"hnsw": {"space": "cosine"}})
-    legacy.add(ids=[key.split(":", 1)[1] for key in stored["ids"]], embeddings=stored["embeddings"],
-               documents=stored["documents"],
-               metadatas=[{k: v for k, v in m.items() if k != "content"} for m in stored["metadatas"]])
-    sync.embed = lambda texts: pytest.fail("consolidation must not re-embed") if len(texts) > 1 else vector(texts)
-    assert sync.consolidate(prune=True) == {"collections": 1, "chunks_copied": len(stored["ids"]),
-                                            "already_present": 0, "pruned": 1}
-    assert [c.name for c in sync.vectors.list_collections()] == [CORPUS]
-    assert sync.search("legacy")[0]["sha256"] == meta["sha256"]
-
-
 def test_search_scales_beyond_the_former_index_cache(world):
     api, sync = world
     for index in range(450):  # former limit: 409 cached HNSW indexes, one per document
@@ -224,7 +202,7 @@ def test_parallel_ocr_matches_sequential_and_uses_the_cache(tmp_path):
 
 @pytest.mark.skipif(not TESSERACT, reason="Tesseract not installed")
 def test_ocr_timeout_retries_once_at_lower_resolution(tmp_path, monkeypatch):
-    from app.rag_backend import financial_ocr
+    from app.ingestion import ocr as financial_ocr
 
     calls = []
     original = financial_ocr.LocalOCR._tesseract

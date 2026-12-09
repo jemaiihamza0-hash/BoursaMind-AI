@@ -1,23 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "provider": {
     "id": "collector-pro",
-    "trusted": true
+    "trusted": true,
+    "scope_key": "http://127.0.0.1:18481"
   },
   "scope": {
-    "kinds": [
-      "pdf",
-      "txt",
-      "html",
-      "json",
-      "csv",
-      "xlsx"
-    ],
+    "kinds": ["pdf", "txt", "html", "json", "csv", "xlsx", "xls", "docx", "xml"],
     "max_bytes": 67108864,
-    "excluded_extraction_statuses": [
-      "failed",
-      "empty",
-      "unsupported"
-    ]
+    "excluded_extraction_statuses": ["failed", "empty", "unsupported"]
   }
 }

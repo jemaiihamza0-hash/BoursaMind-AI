@@ -1,4 +1,18 @@
-"""Operator-only Collector Pro synchronization and documentary search."""
+"""Collector Pro -> BoursaMind AI synchronization (the only ingestion path).
+
+Collector Pro collects and extracts; this worker consumes its change journal (persistent
+cursor, every event processed in order inside the checkpoint transaction), its metadata and
+its extracted text, and publishes passages into one vector collection.
+
+- A version Collector is still extracting (pending/processing) is not downloaded: it waits as
+  `awaiting_extraction` until Collector's `document.extracted` event, or until
+  BOURSAMIND_EXTRACTION_WAIT elapses (then local extraction is the justified fallback).
+- Collector's text comes first. The original file is downloaded only to verify a PDF's page
+  count when Collector does not state it, to OCR pages Collector could not read, or for the
+  local fallback (no usable Collector text).
+- Checkpoints, reconcile offsets and attempts live in the catalog: an interrupted worker
+  resumes where it stopped; contents are content-addressed, so replays are idempotent.
+"""
 
 import argparse
 import asyncio
@@ -18,11 +32,11 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 import httpx
-from app.config import STORAGE_ROOT, VECTOR_ROOT
-from app.ingestion.document_pipeline import extract_document_pages
-from app.ingestion.ingestion_catalog import IngestionCatalog
-from app.rag_backend.rag import split_page
-from app.vector_store import open_persistent_client, store_lock
+from app.config import COLLECTOR_CONFIG, COLLECTOR_ROOT, PROTECTED_ROOTS, STORAGE_ROOT
+from app.ingestion.local_extraction import extract_document_pages
+from app.ingestion.catalog import IngestionCatalog
+from app.ingestion.chunking import split_page
+from app.retrieval.vector_store import open_persistent_client, store_lock
 
 MODEL = "qwen3-embedding:0.6b"
 
@@ -76,10 +90,17 @@ class InteractivePriority:
 # chunk to its immutable content key (the former per-document collection name).
 CORPUS = "collector-corpus"
 # Bump when extraction changes, so deterministic quarantines are retried once.
-PIPELINE = "m03-3"
-# Collector statuses whose text is complete. `ocr_review` is the former name of `done` for a
-# PDF whose blank pages were read by OCR (Collector Pro no longer emits it).
-COLLECTOR_TEXT = {"done", "ocr_review"}
+PIPELINE = "m04-1"
+# Pipelines that already accepted Collector's OCR text (see unchanged()).
+OCR_TEXT_PIPELINES = {"m03-3", PIPELINE}
+# Collector statuses with usable text. `ocr_review`: read, low OCR confidence on some pages.
+# `needs_ocr`: some pages unread; only those pages are read locally.
+COLLECTOR_TEXT = {"done", "ocr_review", "needs_ocr"}
+# Collector has not finished extracting this version yet: wait for its event.
+AWAITING = {"pending", "processing"}
+EXTRACTION_WAIT = int(os.getenv("BOURSAMIND_EXTRACTION_WAIT", "86400"))
+MAX_TEXT_BYTES = 64 * 1024 * 1024
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 DETERMINISTIC = {"extraction_failed", "extraction_incomplete", "insufficient_text",
                  "ocr_timeout", "ocr_failed", "extraction_timeout", "extraction_crashed",
                  "processing_failed"}
@@ -96,6 +117,11 @@ BANKS = re.compile(r"(?<![a-z])(biat|bna|bh|stb|atb|ubci|uib|amen|attijari|btl|b
                    r"|baraka|qnb|citibank|bank|banque)(?![a-z])")
 FINANCIAL = re.compile(r"etats?[-_ %20]*financiers|(?<![a-z])(efd|efc|efi|efs)(?![a-z])|rapport[-_ %20]*annuel"
                        r"|rapport[-_ %20]*de[-_ %20]*gestion|annual|bilan|financial|indicateurs")
+
+
+def clean_text(text):
+    """Without control characters (NUL and the like break storage and embeddings)."""
+    return CONTROL.sub("", text)
 
 
 class Quarantine(ValueError):
@@ -122,15 +148,14 @@ def priority(meta):
 def pdf_pages(raw, ocr_cache=None, workers=1, only_pages=None):
     """Local native/OCR extraction. OCR results persist in ocr_cache (content digest +
     page + engine signature) so an interrupted or repeated document is not re-read."""
-    from app.ingestion.document_pipeline import TESSDATA
-    from app.rag_backend.financial_ocr import LocalOCR
+    from app.ingestion.ocr import LocalOCR
 
     with TemporaryDirectory() as directory:
         path = Path(directory) / "original.pdf"
         path.write_bytes(raw)
         cache = Path(ocr_cache) if ocr_cache else Path(directory) / "ocr"
-        _, pages, _ = extract_document_pages(
-            path, ocr_factory=lambda: LocalOCR(TESSDATA, cache, single_thread=workers > 1),
+        pages = extract_document_pages(
+            path, ocr_factory=lambda: LocalOCR(None, cache, single_thread=workers > 1),
             workers=workers, ocr_empty_native=True, only_pages=only_pages)
     for page in pages:
         # Cache hits must not change the content key of an otherwise identical extraction.
@@ -187,13 +212,16 @@ class CollectorSync:
         # priority: InteractivePriority shared with the readers (the worker waits on it).
         self.priority = priority
         self._corpus = None
-        self.scope = digest(collector.encode())
-        self.metrics = {"downloaded": 0, "cleaned": 0, "indexed": 0,
-                        "embedded": 0, "retries": 0}
+        # The catalog scope is keyed by a stable identifier of the Collector instance, not by
+        # the URL used to reach it (a tunnel, a Docker network name...).
+        self.scope = digest(((config or {}).get("provider", {}).get("scope_key") or collector).encode())
+        self.metrics = {"downloaded": 0, "text_only": 0, "cleaned": 0, "indexed": 0,
+                        "embedded": 0, "retries": 0, "awaiting": 0}
 
     def progress(self, phase, **details):
         counters = {"download_complete": "downloaded", "clean_complete": "cleaned",
-                    "document_staged": "indexed", "watch_error": "retries"}
+                    "document_staged": "indexed", "watch_error": "retries",
+                    "awaiting_extraction": "awaiting", "collector_text_only": "text_only"}
         if phase in counters:
             self.metrics[counters[phase]] += 1
         if phase == "embedding_complete":
@@ -238,6 +266,10 @@ class CollectorSync:
             db.execute("""CREATE TABLE IF NOT EXISTS collector_failures (
                 scope TEXT, document TEXT, version TEXT, count INTEGER NOT NULL,
                 last_error TEXT, at TEXT NOT NULL, PRIMARY KEY(scope, document))""")
+            # Versions waiting for Collector's extraction, since when (epoch seconds).
+            db.execute("""CREATE TABLE IF NOT EXISTS collector_waits (
+                scope TEXT, document TEXT, version TEXT NOT NULL, since REAL NOT NULL,
+                PRIMARY KEY(scope, document))""")
 
     def note_failure(self, exc):
         """Count a failed attempt for the document in progress; service outages do not count."""
@@ -295,7 +327,12 @@ class CollectorSync:
                 FROM collector_reconcile_state WHERE scope=?""", (self.scope,)).fetchone()
                 if db.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
                     AND name='collector_reconcile_state'""").fetchone() else None)
+            waiting = (db.execute("SELECT COUNT(*), MIN(since) FROM collector_waits WHERE scope=?",
+                                  (self.scope,)).fetchone()
+                       if db.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                           AND name='collector_waits'""").fetchone() else (0, None))
         return {"cursor": cursor[0] if cursor else None, "documents_by_status": counts,
+                "awaiting_extraction": {"versions": waiting[0], "oldest_since": waiting[1]},
                 "last_success": run[0] if run else None, "last_error": run[1] if run else None,
                 "reconcile": ({"offset": reconcile[0], "total": reconcile[1],
                                "completed": bool(reconcile[2]), "updated_at": reconcile[3]}
@@ -415,70 +452,15 @@ class CollectorSync:
                 and provider.get("trusted") is True
                 and (not scope.get("source_ids") or metadata.get("source_id") in scope["source_ids"])
                 and (not scope.get("domains") or (url.hostname or "").lower() in scope["domains"])
-                and metadata.get("kind") in scope.get("kinds", ["pdf", "txt", "html", "json", "csv"])
+                and metadata.get("kind") in scope.get("kinds", ["pdf", "txt", "html", "json", "csv", "xlsx"])
                 and metadata.get("extraction_status") not in scope.get(
                     "excluded_extraction_statuses", ["failed", "empty", "unsupported"])
                 and type(metadata.get("size")) is int
                 and 0 < metadata["size"] <= scope.get("max_bytes", 20 * 1024 * 1024)
                 and re.fullmatch("[0-9a-f]{64}", metadata.get("sha256") or ""))
 
-    def extracted_pages(self, meta, path, raw):
-        """Collector Pro's own extraction, preferred over any local work. For a PDF whose
-        Collector text leaves some pages empty, only those pages are extracted locally."""
-        expected = meta.get("extracted_text_sha256")
-        if meta.get("extraction_status") not in COLLECTOR_TEXT or meta["kind"] not in {"pdf", "txt", "html", "xlsx"}:
-            return None
-        with self.http.stream("GET", self.collector + path + "/text",
-                              params={"version_id": meta["version_id"]}) as response:
-            if response.status_code in {404, 409, 410}:
-                return None
-            response.raise_for_status()
-            payload = bytearray()
-            deadline = time.monotonic() + DOWNLOAD_TIMEOUT
-            for block in response.iter_bytes(65536):
-                payload.extend(block)
-                if len(payload) > 20 * 1024 * 1024:
-                    return None
-                if time.monotonic() > deadline:
-                    raise RuntimeError("text_download_timeout")
-        if expected and digest(payload) != expected:
-            return None
-        try:
-            data = json.loads(payload)
-            pages = data["pages"]
-            if (data["document_id"] != meta["id"] or data["version_id"] != meta["version_id"]
-                    or data["status"] not in COLLECTOR_TEXT or not pages
-                    or data["text"] != "\n\n".join(page["text"] for page in pages)
-                    or all(not page["text"].strip() for page in pages)):
-                return None
-            numbers = [page.get("page") for page in pages]
-            if meta["kind"] == "pdf":
-                import pymupdf
-                with pymupdf.open(stream=raw, filetype="pdf") as pdf:
-                    if numbers != list(range(1, len(pdf) + 1)):
-                        return None
-            elif meta["kind"] == "xlsx":
-                # Workbooks may be split per sheet; numbering must still be exact.
-                if any(number is not None for number in numbers) and numbers != list(range(1, len(pages) + 1)):
-                    return None
-            elif any(number is not None for number in numbers):
-                return None
-        except (KeyError, TypeError, AttributeError, ValueError, RuntimeError):
-            return None
-        result = [{"text": page["text"], "extraction_method": "collector",
-                   **({"page": page["page"]} if page.get("page") is not None else {})}
-                  for page in pages]
-        missing = [page["page"] for page in result if not page["text"].strip() and "page" in page]
-        if meta["kind"] == "pdf" and missing:
-            local = {page["page"]: page for page in self.local_extract("pdf", raw, set(missing))}
-            result = [local.get(page.get("page"), page) if not page["text"].strip() else page
-                      for page in result]
-            require_text_pages(result)
-        elif any(not page["text"].strip() for page in result):
-            result = [page for page in result if page["text"].strip()]
-        return result
-
-    def stage(self, meta, path):
+    def download(self, meta, path):
+        """The original file, verified against Collector's size and SHA-256."""
         self.progress("download_start", document=meta["id"], bytes=meta["size"])
         with self.http.stream("GET", self.collector + path + "/file",
                               params={"version_id": meta["version_id"]}) as response:
@@ -494,9 +476,100 @@ class CollectorSync:
         if len(raw) != meta["size"] or digest(raw) != meta["sha256"]:
             raise Quarantine("original_integrity")
         self.progress("download_complete", document=meta["id"], bytes=len(raw))
-        started = time.perf_counter()
+        return bytes(raw)
+
+    def collector_text(self, meta, path):
+        """Collector's text payload for this version when it is complete and coherent, else
+        None (the caller then falls back to local extraction, with the reason recorded)."""
+        expected = meta.get("extracted_text_sha256")
+        with self.http.stream("GET", self.collector + path + "/text",
+                              params={"version_id": meta["version_id"]}) as response:
+            if response.status_code in {404, 409, 410}:
+                return None, f"text_http_{response.status_code}"
+            response.raise_for_status()
+            payload = bytearray()
+            deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+            for block in response.iter_bytes(65536):
+                payload.extend(block)
+                if len(payload) > MAX_TEXT_BYTES:
+                    return None, "text_too_large"
+                if time.monotonic() > deadline:
+                    raise RuntimeError("text_download_timeout")
+        if expected and digest(payload) != expected:
+            return None, "text_digest_mismatch"
         try:
-            pages = self.extracted_pages(meta, path, raw) or self.local_extract(meta["kind"], raw)
+            data = json.loads(payload)
+            pages = data["pages"]
+            if (data["document_id"] != meta["id"] or data["version_id"] != meta["version_id"]
+                    or data["status"] not in COLLECTOR_TEXT or not isinstance(pages, list) or not pages
+                    or data["text"] != "\n\n".join(page["text"] for page in pages)):
+                return None, "text_contract"
+            numbers = [page.get("page") for page in pages]
+            declared = (data.get("metadata") or {}).get("pages")
+            if meta["kind"] == "pdf":
+                if numbers != list(range(1, len(pages) + 1)):
+                    return None, "text_page_numbers"
+                if declared is not None and declared != len(pages):
+                    return None, "text_page_count"
+            elif any(number is not None for number in numbers) and numbers != list(range(1, len(pages) + 1)):
+                return None, "text_page_numbers"
+        except (KeyError, TypeError, AttributeError, ValueError):
+            return None, "text_contract"
+        result = []
+        for page in pages:
+            row = {"text": clean_text(page["text"]), "extraction_method": "collector"}
+            if page.get("page") is not None:
+                row["page"] = page["page"]
+            if page.get("ocr_reason") and data["status"] == "needs_ocr":
+                row["unread"] = True
+            result.append(row)
+        if all(not row["text"].strip() for row in result) and not any(row.get("unread") for row in result):
+            return None, "text_empty"
+        return {"pages": result, "page_count_declared": declared is not None}, None
+
+    def stage(self, meta, path, fallback=None):
+        """Pages of a version: Collector's text first; the original is downloaded only when it
+        is needed (unstated PDF page count, unread pages, or local fallback)."""
+        started = time.perf_counter()
+        raw, reason, pages, source = None, fallback, None, "collector"
+        try:
+            if reason is None:
+                if meta.get("extraction_status") in COLLECTOR_TEXT:
+                    text, reason = self.collector_text(meta, path)
+                else:
+                    text, reason = None, "collector_status:" + str(meta.get("extraction_status"))
+                if text is not None:
+                    pages = text["pages"]
+                    if meta["kind"] == "pdf" and not text["page_count_declared"]:
+                        raw = self.download(meta, path)
+                        import pymupdf
+
+                        with pymupdf.open(stream=raw, filetype="pdf") as pdf:
+                            if len(pdf) != len(pages):
+                                pages, reason = None, "text_page_count"
+                if pages is not None:
+                    gaps = {page["page"] for page in pages
+                            if "page" in page and (page.pop("unread", False) or not page["text"].strip())}
+                    if meta["kind"] == "pdf" and gaps:
+                        raw = raw or self.download(meta, path)
+                        local = {page["page"]: page for page in self.local_extract("pdf", raw, gaps)}
+                        pages = [local[page["page"]] if page.get("page") in local
+                                 and (local[page["page"]]["text"].strip() or not page["text"].strip()) else page
+                                 for page in pages]
+                        require_text_pages(pages)
+                        source = "collector+local"
+                    elif meta["kind"] != "pdf":
+                        pages = [page for page in pages if page["text"].strip()]
+                    for page in pages:
+                        page.pop("unread", None)
+            if pages is None:
+                raw = raw or self.download(meta, path)
+                pages = self.local_extract(meta["kind"], raw)
+                source = "local"
+                for page in pages:
+                    page["text"] = clean_text(page["text"])
+            if raw is None:
+                self.progress("collector_text_only", document=meta["id"])
         except (Quarantine, httpx.HTTPError):
             raise  # a network failure is retried, never blamed on the document
         except subprocess.TimeoutExpired as exc:
@@ -505,7 +578,7 @@ class CollectorSync:
         except Exception as exc:
             # Extraction is local and deterministic: a malformed original or an OCR engine
             # failure isolates the document instead of stopping the whole batch.
-            from app.rag_backend.financial_ocr import OCRUnavailable
+            from app.ingestion.ocr import OCRUnavailable
 
             reason = "ocr_failed" if isinstance(exc, OCRUnavailable) else "extraction_failed"
             raise Quarantine(reason, {"error": type(exc).__name__, "message": str(exc)[:200]}) from exc
@@ -515,6 +588,8 @@ class CollectorSync:
             methods[page["extraction_method"]] = methods.get(page["extraction_method"], 0) + 1
         self.last_stage = {"pages": len(pages), "chunks": len(records), "methods": methods,
                            "blank_pages": sum(not page["text"].strip() for page in pages),
+                           "source": source, "downloaded": raw is not None,
+                           "fallback_reason": reason if source == "local" else None,
                            "extract_seconds": round(time.perf_counter() - started, 2)}
         self.progress("clean_complete", document=meta["id"], pages=len(pages), chunks=len(records),
                       methods=methods, seconds=self.last_stage["extract_seconds"])
@@ -524,7 +599,6 @@ class CollectorSync:
         # provenance remains in SQLite and in search results.
         name = "cp-" + digest(json.dumps([self.scope, meta["sha256"], MODEL, "3", pages]).encode())[:48]
         corpus = self.corpus()
-        self.adopt_legacy(name)
         started = time.perf_counter()
         # Keep requests below the bounded HTTP timeout; completed sub-batches are
         # content-addressed and reused after interruption.
@@ -577,48 +651,6 @@ class CollectorSync:
     def content_size(self, name):
         return len(self.corpus().get(where={"content": name}, include=[])["ids"])
 
-    def adopt_legacy(self, name):
-        """Move a former per-content collection into the corpus without re-embedding.
-        Returns (copied, legacy_size); a missing legacy collection is (0, None)."""
-        from chromadb.errors import NotFoundError
-
-        try:
-            legacy = self.vectors.get_collection(name)
-        except NotFoundError:
-            return 0, None
-        size = legacy.count()
-        if size == 0 or self.content_size(name) == size:
-            return 0, size
-        data = legacy.get(include=["embeddings", "documents", "metadatas"])
-        with self.lock():
-            for start in range(0, len(data["ids"]), 1000):
-                end = start + 1000
-                self.corpus().upsert(
-                    ids=[f"{name}:{key}" for key in data["ids"][start:end]],
-                    embeddings=data["embeddings"][start:end], documents=data["documents"][start:end],
-                    metadatas=[{**(chunk or {}), "content": name} for chunk in data["metadatas"][start:end]])
-        if self.content_size(name) != size:
-            raise RuntimeError("consolidation_count_mismatch")
-        return size, size
-
-    def consolidate(self, prune=False):
-        """Adopt every legacy per-content collection into the corpus; with prune, delete
-        each legacy collection only once its chunks are verified in the corpus."""
-        report = {"collections": 0, "chunks_copied": 0, "already_present": 0, "pruned": 0}
-        for collection in self.vectors.list_collections():
-            name = getattr(collection, "name", collection)
-            if not name.startswith("cp-"):
-                continue
-            copied, size = self.adopt_legacy(name)
-            report["collections"] += 1
-            report["chunks_copied"] += copied
-            report["already_present"] += size - copied if size else 0
-            if prune and self.content_size(name) == size:
-                with self.lock():
-                    self.vectors.delete_collection(name)
-                report["pruned"] += 1
-        return report
-
     def unchanged(self, db, ident, meta, version):
         """A document version already published (with its vectors present) or already
         isolated for a deterministic reason by the current pipeline needs no new work."""
@@ -630,7 +662,7 @@ class CollectorSync:
             if json.loads(row[3]).get("extraction_status") == "ocr_review":
                 attempt = db.execute("""SELECT pipeline FROM collector_attempts
                     WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()
-                if not attempt or attempt[0] != PIPELINE:
+                if not attempt or attempt[0] not in OCR_TEXT_PIPELINES | {PIPELINE}:
                     return None  # indexed before Collector's OCR text was accepted
             return row[1], row[2]
         if row[1].startswith("quarantined:") and row[1].split(":", 1)[1] in DETERMINISTIC:
@@ -680,18 +712,28 @@ class CollectorSync:
                     WHERE scope=? AND document=? AND version=?""", (self.scope, ident, version)).fetchone()
                 if failed and failed[0] >= MAX_ATTEMPTS:
                     raise Quarantine("processing_failed", {"attempts": failed[0], "last_error": failed[1]})
-                self.current = (ident, version)
-                collection = self.stage(meta, path)
-                latest = self.get(path)
-                if (latest["version_id"] != upstream_version
-                        or any(latest.get(key) != meta.get(key) for key in ("id", "source_id", "url"))
-                        or version == upstream_version and latest["sha256"] != meta["sha256"]):
-                    raise RuntimeError("version_changed_during_indexing")
-                status = "published"
-                db.execute("INSERT OR REPLACE INTO collector_versions VALUES (?,?,?,?,?)",
-                           (self.scope, ident, version, collection, json.dumps(meta)))
-                db.execute("DELETE FROM collector_failures WHERE scope=? AND document=?",
-                           (self.scope, ident))
+                waiting = self.awaiting(db, ident, version, meta)
+                if waiting == "wait":
+                    self.progress("awaiting_extraction", document=ident,
+                                  collector_status=meta.get("extraction_status"))
+                    previous = db.execute("""SELECT status FROM collector_documents
+                        WHERE scope=? AND document=?""", (self.scope, ident)).fetchone()
+                    if previous and previous[0] == "published":
+                        return  # the published version stays searchable until the new one is extracted
+                    status = "awaiting_extraction"
+                else:
+                    self.current = (ident, version)
+                    collection = self.stage(meta, path, fallback=waiting)
+                    latest = self.get(path)
+                    if (latest["version_id"] != upstream_version
+                            or any(latest.get(key) != meta.get(key) for key in ("id", "source_id", "url"))
+                            or version == upstream_version and latest["sha256"] != meta["sha256"]):
+                        raise RuntimeError("version_changed_during_indexing")
+                    status = "published"
+                    db.execute("INSERT OR REPLACE INTO collector_versions VALUES (?,?,?,?,?)",
+                               (self.scope, ident, version, collection, json.dumps(meta)))
+                    db.execute("DELETE FROM collector_failures WHERE scope=? AND document=?",
+                               (self.scope, ident))
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code not in {404, 410}:
                 raise
@@ -705,13 +747,29 @@ class CollectorSync:
         self.current = None
         db.execute("INSERT OR REPLACE INTO collector_documents VALUES (?,?,?,?,?,?)",
                    (self.scope, ident, version, status, collection, json.dumps(meta)))
-        if not skipped and status != "withdrawn":
+        if status != "awaiting_extraction":
+            db.execute("DELETE FROM collector_waits WHERE scope=? AND document=?", (self.scope, ident))
+        if not skipped and status not in {"withdrawn", "awaiting_extraction"}:
             evidence = {**(self.last_stage or {}), **({"quarantine": detail} if detail else {})}
             db.execute("""INSERT OR REPLACE INTO collector_attempts
                 VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)""",
                        (self.scope, ident, version, PIPELINE, status, json.dumps(evidence),
                         round(time.perf_counter() - started, 2)))
         self.progress("document_staged", document=ident, status=status, skipped=bool(skipped))
+
+    def awaiting(self, db, ident, version, meta):
+        """None when Collector's extraction of this version is settled; "wait" while it is
+        pending or processing (first seen now, or within EXTRACTION_WAIT); the fallback reason
+        "extraction_wait_expired" once the wait exceeds it."""
+        if meta.get("extraction_status") not in AWAITING:
+            return None
+        row = db.execute("SELECT version, since FROM collector_waits WHERE scope=? AND document=?",
+                         (self.scope, ident)).fetchone()
+        if not row or row[0] != version:
+            db.execute("INSERT OR REPLACE INTO collector_waits VALUES (?,?,?,?)",
+                       (self.scope, ident, version, time.time()))
+            return "wait"
+        return "wait" if time.time() - row[1] < EXTRACTION_WAIT else "extraction_wait_expired"
 
     def restore(self, ident, version):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
@@ -820,6 +878,9 @@ class CollectorSync:
                     WHERE scope=? AND (status='original_missing' OR status LIKE 'quarantined:%')
                     ORDER BY document""", (self.scope,)).fetchall()
                     if row[1] == "original_missing" or row[1].split(":", 1)[1] not in DETERMINISTIC]
+                # Versions Collector has been extracting for longer than the wait budget.
+                transient += [row[0] for row in db.execute("""SELECT document FROM collector_waits
+                    WHERE scope=? AND since<? ORDER BY document""", (self.scope, time.time() - EXTRACTION_WAIT))]
                 if not transient:
                     return {"processed": 0, "offset": saved[1], "total": saved[2], "completed": True}
             else:
@@ -913,6 +974,18 @@ class CollectorSync:
                 size *= 4
 
 
+def stop_on_sigterm():
+    """`docker stop` / systemd send SIGTERM: stop like Ctrl+C. The open batch transaction
+    rolls back, the isolated extraction child is killed, and the next start resumes from the
+    last committed checkpoint."""
+    import signal
+
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+
+
 def keep_awake(active):
     """Ask Windows not to sleep while the worker runs (an import interrupted by sleep loses its
     network connections). Display and lid policies are unaffected."""
@@ -934,34 +1007,36 @@ def service_up(http, base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["inventory", "sync", "status", "watch", "reconcile", "search",
-                                              "answer", "restore", "consolidate"])
-    parser.add_argument("--prune", action="store_true", help="consolidate: delete verified legacy collections")
+                                              "answer", "restore"])
     parser.add_argument("--interval", type=int, default=300)
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--document")
     parser.add_argument("--version")
     parser.add_argument("--collector", required=True)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=COLLECTOR_ROOT)
+    parser.add_argument("--config", type=Path, default=COLLECTOR_CONFIG)
     parser.add_argument("--question")
     args = parser.parse_args()
     root = args.root.resolve()
-    for protected in (STORAGE_ROOT.resolve(), VECTOR_ROOT.resolve()):
-        if root == protected or root.is_relative_to(protected) or protected.is_relative_to(root):
-            parser.error("Use a separate synchronization directory")
+    if root == STORAGE_ROOT.resolve() or STORAGE_ROOT.resolve().is_relative_to(root) or any(
+            root == p.resolve() or root.is_relative_to(p.resolve()) or p.resolve().is_relative_to(root)
+            for p in PROTECTED_ROOTS):
+        parser.error("Use a separate synchronization directory (never the historical data)")
     url = urlsplit(args.collector)
     if (not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in {"", "/"}
-            or not (url.scheme == "https" or url.scheme == "http" and url.hostname in {"127.0.0.1", "::1"})):
-        parser.error("Collector must be an HTTPS origin or a loopback HTTP origin")
+            or not (url.scheme == "https" or url.scheme == "http" and (
+                url.hostname in {"127.0.0.1", "::1", "localhost"} or os.getenv("COLLECTOR_INTERNAL_HTTP") == "1"))):
+        parser.error("Collector must be an HTTPS origin, a loopback HTTP origin, or an HTTP origin on the "
+                     "private network with COLLECTOR_INTERNAL_HTTP=1")
     reading = args.operation in {"search", "answer"}
     if reading and not args.question:
         parser.error("--question is required for search and answer")
     if args.operation == "watch" and (os.getenv("COLLECTOR_SYNC_AUTOMATIC") != "1" or args.interval < 60):
         parser.error("Automatic sync requires COLLECTOR_SYNC_AUTOMATIC=1 and an interval of at least 60 seconds")
-    from app.rag_backend.ollama_client import BASE
+    from app.config import OLLAMA_EMBED_URL as BASE
 
-    offline = reading or args.operation in {"status", "consolidate"}
+    offline = reading or args.operation == "status"
     key = "" if offline else os.getenv("COLLECTOR_READER_API_KEY")
     if not offline and not key:
         parser.error("COLLECTOR_READER_API_KEY is missing")
@@ -991,7 +1066,7 @@ def main():
                              reopen=lambda: open_persistent_client(root / "vectors", fresh=True))
         if reading:
             if args.operation == "answer":
-                from app.rag_backend.collector_rag import CollectorCorpus
+                from app.retrieval.corpus import CollectorCorpus
 
                 result = asyncio.run(CollectorCorpus(root, args.collector.rstrip("/")).answer(args.question))
             else:
@@ -1002,6 +1077,7 @@ def main():
                 parser.error("--document and --version are required")
             sync.restore(args.document, args.version)
         elif args.operation == "watch":
+            stop_on_sigterm()
             keep_awake(True)
             try:
                 while True:
@@ -1038,8 +1114,6 @@ def main():
                   else sync.reconcile(args.batch_size, args.force))
         elif args.operation == "sync":
             print(sync.sync_once())
-        elif args.operation == "consolidate":
-            print(json.dumps(sync.consolidate(prune=args.prune)))
         else:
             print(getattr(sync, args.operation)())
 

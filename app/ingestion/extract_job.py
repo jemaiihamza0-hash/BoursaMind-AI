@@ -42,6 +42,9 @@ def run_isolated(kind, raw, *, ocr_cache=None, workers=1, only_pages=None, timeo
         except subprocess.TimeoutExpired:
             kill_tree(child)
             raise ExtractionIsolated("extraction_timeout", {"seconds": timeout}) from None
+        except BaseException:  # worker stopping (SIGTERM, Ctrl+C): never leave an orphan
+            kill_tree(child)
+            raise
         seconds = round(time.perf_counter() - started, 2)
         try:
             result = json.loads((work / "result.json").read_text(encoding="utf-8"))
@@ -75,7 +78,7 @@ def kill_tree(child):
 
 def main(workdir):
     from app.ingestion import collector_sync
-    from app.rag_backend.financial_ocr import OCRUnavailable
+    from app.ingestion.ocr import OCRUnavailable
 
     work = Path(workdir)
     job = json.loads((work / "job.json").read_text(encoding="utf-8"))
