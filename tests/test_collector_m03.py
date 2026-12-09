@@ -237,3 +237,22 @@ def test_ocr_timeout_retries_once_at_lower_resolution(tmp_path, monkeypatch):
     pages = collector_sync.extract("pdf", scanned_bytes(["RAPPORT ANNUEL 2025 BANQUE"]), tmp_path, 1)
     assert calls == [financial_ocr.PAGE_TIMEOUT, financial_ocr.FALLBACK_TIMEOUT]
     assert "2025" in pages[0]["text"]
+
+
+def test_answer_drops_citations_about_another_issuer(monkeypatch):
+    import asyncio
+
+    from app.rag_backend import ollama_client
+
+    async def model(system, user, schema, **kwargs):
+        assert '"source": "Rapport BIAT | biat_efc311225.pdf"' in user
+        return '{"citations":[0, 1]}'
+
+    monkeypatch.setattr(ollama_client, "chat", model)
+    biat = {"text": "Le PNB s'etablit a 1594,8 MD.", "title": "Rapport BIAT",
+            "source": "https://fixture.invalid/files/biat_efc311225.pdf"}
+    bna = {"text": "La BNA affiche un PNB de 900 MD.", "title": "Etats financiers",
+           "source": "https://fixture.invalid/files/efd311225.pdf"}
+    result = asyncio.run(collector_sync.answer("Quel est le PNB de la BNA en 2025 ?", [biat, bna]))
+    assert result["citations"] == [bna]
+    assert collector_sync.issuer_terms("Total du bilan d'Amen Bank et de la BIAT en TND") == {"amen", "biat"}
