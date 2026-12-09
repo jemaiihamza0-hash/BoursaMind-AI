@@ -6,6 +6,7 @@ h1 { font-size: 18px; margin: 0; }
 h1 span { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
 h2 { font-size: 16px; }
 h3 { font-size: 14px; margin: 18px 0 8px; }
+[hidden] { display: none !important; }
 nav { display: flex; gap: 4px; padding: 8px 24px 0; background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 nav button { border: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--muted); }
 nav button.active { color: var(--accent); border-bottom-color: var(--accent); }

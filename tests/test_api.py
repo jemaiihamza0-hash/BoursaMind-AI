@@ -186,6 +186,8 @@ def test_request_bodies_are_bounded(env):
 
 def test_control_session_cookie_csrf_and_logout(env):
     client = env["local"]
+    page = client.get("/control/control.css")
+    assert page.headers["cache-control"] == "no-cache" and "default-src 'self'" in page.headers["content-security-policy"]
     login = client.post("/admin/session", json={"key": env["admin"]["token"]})
     assert login.status_code == 200
     cookie = login.headers["set-cookie"].lower()

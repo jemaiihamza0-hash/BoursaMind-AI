@@ -137,6 +137,7 @@ class Guard:
                 if path.startswith("/control"):
                     headers.append((b"content-security-policy",
                                     b"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
+                    headers.append((b"cache-control", b"no-cache"))  # revalidated: a new version shows at once
                 elif not any(k.lower() == b"cache-control" for k, _ in headers):
                     headers.append((b"cache-control", b"no-store"))
                 if is_https(scope):
