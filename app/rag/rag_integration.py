@@ -329,10 +329,9 @@ def main():
     ratios = args.ratio or (["revenue_growth"] if args.prior and args.current else [])
     try:
         if args.local:
+            from app.config import FINANCIAL_DB
             from app.rag.local_client import LocalFinancialClient
-            client = LocalFinancialClient(
-                os.environ["FINANCIAL_DB_PATH"]
-            )
+            client = LocalFinancialClient(FINANCIAL_DB)
         else:
             client = ObservationClient(
                 args.rag_url,
