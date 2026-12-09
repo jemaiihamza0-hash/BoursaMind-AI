@@ -178,6 +178,8 @@ def run(root, documents, rounds, generation):
     corpus = CollectorCorpus(root=root)
     report = {"root": str(root), "documents": documents, "rounds": rounds, "cpu_count": os.cpu_count()}
     asyncio.run(corpus.answer("Quel est le PNB de la BIAT en 2025 ?"))  # warm caches and models
+    if generation:
+        asyncio.run(corpus.answer(questions()[2][-1]))  # load the chat model before timing it
     report["idle"] = summary(asyncio.run(measure(corpus, rounds, generation)))
     worker = subprocess.Popen([sys.executable, "-m", "app.benchmark", "ingest", "--root", str(root),
                                "--documents", str(documents)], stdout=subprocess.PIPE, text=True)
