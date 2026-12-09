@@ -189,7 +189,8 @@ def columns(text):
                 dates = list(_full_dates(extra))
                 if re.sub(r"[^a-z]|publie|retraite|notes?", "", extra):
                     break
-                found += dates
+                if dates != found:  # "2025 2024" then "31/12/2025 31/12/2024": the same columns
+                    found += dates
             return found[:6], variation
     # No single header line: month-end dates of the short header lines, prose excluded
     # ("Fin Décembre / 2025 / Fin Décembre / 2024" printed over several lines).
@@ -295,13 +296,28 @@ def amounts(line, width, variation, gross=False, trailing_note=False, millimes=F
     """Possible amount tuples (one value per column) at the end of a line, best first, and the label.
     gross: the table prints gross, depreciation and net for the current period before the prior
     net (assets of an insurer or an industrial company); the net columns are kept when
-    gross - depreciation = net. millimes: amounts carry three decimals, read as millimes."""
+    gross - depreciation = net. millimes: amounts carry three decimals, read as millimes; each
+    amount becomes one token ("105 974 873,371" -> "105974873371"), its comma marking where it
+    ends; a short leading group may also be a note number ("29 843 357 465,345"): both are read."""
     body = NOISE.sub(" ", BARE_NOTE.sub(" ", NOTE.sub(" ", CODE.sub(" ", latin_codes(normalize(line)))))).rstrip()
+    bodies = [body]
     if millimes:
-        body = MILLIMES.sub(r"\1 \2", body)
-    body = MINUS.sub(r"(\1)", body)  # "-25 776 609" (sign glued to the amount) is "(25 776 609)"
+        def joined(match, note=False):
+            groups = match.group(1).split()
+            if note and len(groups) > 2 and len(groups[0]) <= 2:
+                return groups[0] + " " + "".join(groups[1:]) + match.group(2)
+            return "".join(groups) + match.group(2)
+
+        first = MILLIMES.search(body)  # a note number can only precede the first amount
+        bodies = [MILLIMES.sub(joined, body)]
+        if first:
+            bodies.append(body[:first.start()] + joined(first, True) + MILLIMES.sub(joined, body[first.end():]))
     scored, label = {}, None
-    for variant in dict.fromkeys((body, SPACED_MINUS.sub(r"(\1)", body))):
+    variants = []
+    for text in bodies:
+        text = MINUS.sub(r"(\1)", text)  # "-25 776 609" (sign glued to the amount) is "(25 776 609)"
+        variants += [text, SPACED_MINUS.sub(r"(\1)", text)]
+    for variant in dict.fromkeys(variants):
         found, text = _amounts(variant, width, variation, gross, trailing_note)
         label = text if label is None else min(label, text, key=len)
         for values, score in found.items():

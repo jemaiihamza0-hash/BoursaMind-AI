@@ -92,3 +92,22 @@ def test_millime_amounts_are_answered_as_printed():
     assert _printed({"printed": 843357465345, "scale": 0.001}, "fr") == ("843 357 465,345", "dinars")
     assert _printed({"printed": -1611106, "scale": 0.001}, "en") == ("-1,611.106", "TND")
     assert _printed({"printed": 1594799, "scale": 1000}, "fr") == ("1 594 799", "milliers de dinars (mDT)")
+
+
+def test_millime_amounts_split_at_their_comma():
+    from app.engine.statements import amounts
+
+    options, _ = amounts("Total des Produits d'Exploitation 105 974 873,371 84 631 796,833", 2, False, millimes=True)
+    assert options[0] == (105974873371, 84631796833)
+
+
+def test_only_the_first_millime_amount_may_carry_a_note():
+    from app.engine.statements import amounts
+
+    options, _ = amounts("TOTAL DES ACTIFS 80 676 164,310 72 893 252,594", 2, False, millimes=True)
+    assert options[0] == (80676164310, 72893252594)
+
+
+def test_header_repeated_as_full_dates_is_one_set_of_columns():
+    page = "BILAN\n(Exprimés en dinars)\nActifs Notes 2025 2024\n31/12/2025 31/12/2024\nTotal des actifs 1 2\n"
+    assert columns(page)[0] == [date(2025, 12, 31), date(2024, 12, 31)]
