@@ -1,0 +1,250 @@
+[
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app",
+  "h1": "Vue d’ensemble",
+  "ms": 1265,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/market",
+  "h1": "Marché BVMT",
+  "ms": 1437,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/watchlist",
+  "h1": "Watchlist",
+  "ms": 1072,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/surveillance",
+  "h1": "Surveillance›Évènements détectés",
+  "ms": 3100,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/alerts",
+  "h1": "Surveillance›Mes alertes",
+  "ms": 1132,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/notifications",
+  "h1": "Surveillance›Mes notifications",
+  "ms": 974,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/analysis",
+  "h1": "Analyse",
+  "ms": 1498,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/analysis/BIAT",
+  "h1": "Analyse›BIAT",
+  "ms": 2573,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/analysis/BIAT?tab=chart",
+  "h1": "Analyse›BIAT",
+  "ms": 1269,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/analysis/BIAT?tab=compare",
+  "h1": "Analyse›BIAT",
+  "ms": 2583,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/scenarios",
+  "h1": "Scénarios",
+  "ms": 963,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/portfolio",
+  "h1": "Portefeuille",
+  "ms": 1969,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/paper-trading",
+  "h1": "Trading virtuel",
+  "ms": 986,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/news",
+  "h1": "Actualités",
+  "ms": 946,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/notes",
+  "h1": "Mes notes",
+  "ms": 961,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/ai",
+  "h1": "BoursaMind AI",
+  "ms": 1017,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/support",
+  "h1": "Support",
+  "ms": 648,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/settings",
+  "h1": "Paramètres",
+  "ms": 617,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 1440,
+  "path": "/app/abonnement",
+  "h1": "Paramètres›Mon abonnement",
+  "ms": 638,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 390,
+  "path": "/app",
+  "h1": "Vue d’ensemble",
+  "ms": 1167,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 390,
+  "path": "/app/market",
+  "h1": "Marché BVMT",
+  "ms": 1605,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 390,
+  "path": "/app/analysis/BIAT?tab=chart",
+  "h1": "Analyse›BIAT",
+  "ms": 1202,
+  "problems": []
+ },
+ {
+  "who": "m05-investor",
+  "vw": 390,
+  "path": "/app/portfolio",
+  "h1": "Portefeuille",
+  "ms": 1773,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin",
+  "h1": "Connexion administrateur",
+  "ms": 716,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/clients",
+  "h1": "Connexion administrateur",
+  "ms": 679,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/offres",
+  "h1": "Connexion administrateur",
+  "ms": 685,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/support",
+  "h1": "Connexion administrateur",
+  "ms": 675,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/supervision",
+  "h1": "Connexion administrateur",
+  "ms": 709,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/securite",
+  "h1": "Connexion administrateur",
+  "ms": 660,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/integrations",
+  "h1": "Connexion administrateur",
+  "ms": 666,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/site",
+  "h1": "Connexion administrateur",
+  "ms": 688,
+  "problems": []
+ }
+]

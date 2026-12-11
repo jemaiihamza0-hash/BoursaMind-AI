@@ -1,0 +1,46 @@
+{
+ "documents p1 (200)": {
+  "median_ms": 327.9,
+  "p95_ms": 399.8
+ },
+ "documents p12 (200)": {
+  "median_ms": 317.8,
+  "p95_ms": 367.7
+ },
+ "documents recherche": {
+  "median_ms": 93.3,
+  "p95_ms": 104.4
+ },
+ "document": {
+  "median_ms": 6.3,
+  "p95_ms": 39.5
+ },
+ "versions": {
+  "median_ms": 5.7,
+  "p95_ms": 6.1
+ },
+ "texte": {
+  "median_ms": 6.8,
+  "p95_ms": 41.1
+ },
+ "changes 0 (1000)": {
+  "median_ms": 77.3,
+  "p95_ms": 134.8
+ },
+ "changes 44000 (200)": {
+  "median_ms": 11.9,
+  "p95_ms": 53.3
+ },
+ "jobs": {
+  "median_ms": 19.9,
+  "p95_ms": 44.8
+ },
+ "sources": {
+  "median_ms": 13.2,
+  "p95_ms": 14.9
+ },
+ "overview": {
+  "median_ms": 13.1,
+  "p95_ms": 14.4
+ }
+}

@@ -1,0 +1,78 @@
+{
+  "source": {
+    "sources": {
+      "count": 3,
+      "sha256": "350a78bd86b97190cf0480a60a560e761f9a9046581d25727d9b2dfbe8d74e92"
+    },
+    "documents": {
+      "count": 2475,
+      "sha256": "99e22144cc494a92a6ff52d8f40f2309902e97a7adeb8e8addc62eea132329fe"
+    },
+    "versions": {
+      "count": 22372,
+      "sha256": "f9a37564db93178fd033cbd626c882d3b7fb409d23d23a093fb474a37cb5e26e"
+    },
+    "changes": {
+      "count": 44777,
+      "sha256": "7cecfb275f8e8a0c2151916c188766c50d362971bc83d583baf1af5f449bdbfe"
+    },
+    "jobs": {
+      "count": 3,
+      "sha256": "f001cd5401d2524408d1d1e5cfe3d5813372b0793f11cf46782e96e41eac1ecd"
+    },
+    "tasks": {
+      "count": 2475,
+      "sha256": "9bef2e6793712e76289259ceb8d47095a4935074952d1692d595d4f1ea08c3eb"
+    },
+    "clock": 44777,
+    "max_change": 44777,
+    "bytes": 1390790,
+    "extraction": {
+      "done": 22210,
+      "empty": 31,
+      "failed": 2,
+      "needs_ocr": 82,
+      "ocr_review": 42,
+      "unsupported": 5
+    }
+  },
+  "target": {
+    "sources": {
+      "count": 3,
+      "sha256": "350a78bd86b97190cf0480a60a560e761f9a9046581d25727d9b2dfbe8d74e92"
+    },
+    "documents": {
+      "count": 2475,
+      "sha256": "99e22144cc494a92a6ff52d8f40f2309902e97a7adeb8e8addc62eea132329fe"
+    },
+    "versions": {
+      "count": 22372,
+      "sha256": "f9a37564db93178fd033cbd626c882d3b7fb409d23d23a093fb474a37cb5e26e"
+    },
+    "changes": {
+      "count": 44777,
+      "sha256": "7cecfb275f8e8a0c2151916c188766c50d362971bc83d583baf1af5f449bdbfe"
+    },
+    "jobs": {
+      "count": 3,
+      "sha256": "f001cd5401d2524408d1d1e5cfe3d5813372b0793f11cf46782e96e41eac1ecd"
+    },
+    "tasks": {
+      "count": 2475,
+      "sha256": "9bef2e6793712e76289259ceb8d47095a4935074952d1692d595d4f1ea08c3eb"
+    },
+    "clock": 44777,
+    "max_change": 44777,
+    "bytes": 1390790,
+    "extraction": {
+      "done": 22210,
+      "empty": 31,
+      "failed": 2,
+      "needs_ocr": 82,
+      "ocr_review": 42,
+      "unsupported": 5
+    }
+  },
+  "differences": [],
+  "ok": true
+}

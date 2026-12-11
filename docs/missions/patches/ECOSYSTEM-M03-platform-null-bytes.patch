@@ -1,0 +1,71 @@
+diff --git a/BoursaMind/backend/app/document_processing.py b/BoursaMind/backend/app/document_processing.py
+index 1f093e5..4e9aaa7 100644
+--- a/BoursaMind/backend/app/document_processing.py
++++ b/BoursaMind/backend/app/document_processing.py
+@@ -1,6 +1,7 @@
+ """PDF text extraction from already acquired bytes."""
+ 
+ import io
++import re
+ import shutil
+ import subprocess
+ import tempfile
+@@ -29,6 +30,16 @@ _CONTENT_TYPES_BY_SUFFIX = {
+ PAGE_SEPARATOR = "\n\n\f\n\n"
+ 
+ 
++# U+0000 and other C0 controls (except tab, newline, form feed - the page separator -
++# and carriage return) come from broken PDF text layers; PostgreSQL rejects U+0000 in
++# text columns, which made the bvmt-index import fail (CharacterNotInRepertoireError).
++_CONTROL_CHARACTERS = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f]")
++
++
++def strip_control_characters(text: str) -> str:
++    return _CONTROL_CHARACTERS.sub("", text)
++
++
+ def extract_pdf_text(data: bytes) -> tuple[str, int, str | None]:
+     """Extract text, page count and title from a PDF's bytes.
+ 
+@@ -78,12 +89,12 @@ def extract_pdf_pages(data: bytes | BinaryIO) -> tuple[list[str], int, str | Non
+                 text = normalize_whitespace(page.extract_text() or "")
+             except Exception:  # noqa: BLE001 - a single bad page must not lose the rest
+                 text = ""
+-        parts.append(text)
++        parts.append(strip_control_characters(text))
+ 
+     title: str | None = None
+     try:
+         if reader.metadata and reader.metadata.title:
+-            title = normalize_whitespace(str(reader.metadata.title))[:500] or None
++            title = strip_control_characters(normalize_whitespace(str(reader.metadata.title)))[:500] or None
+     except Exception:  # noqa: BLE001 - malformed metadata is not fatal
+         title = None
+ 
+diff --git a/BoursaMind/backend/app/domains/bvmt/services/document_pipeline.py b/BoursaMind/backend/app/domains/bvmt/services/document_pipeline.py
+index 22c457f..a2d1ccd 100644
+--- a/BoursaMind/backend/app/domains/bvmt/services/document_pipeline.py
++++ b/BoursaMind/backend/app/domains/bvmt/services/document_pipeline.py
+@@ -4,7 +4,7 @@ import hashlib
+ import re
+ from datetime import UTC, datetime
+ 
+-from app.document_processing import extract_pdf_text
++from app.document_processing import extract_pdf_text, strip_control_characters
+ from app.domains.bvmt.schemas import (
+     DocumentExtraction,
+     ProcessingStatus,
+@@ -67,7 +67,12 @@ def apply_extraction(
+     pub.file_size = extraction.file_size
+     pub.page_count = extraction.page_count
+     pub.word_count = extraction.word_count
+-    pub.extracted_text = extraction.extracted_text
++    # Defensive: every extractor feeding this column must be PostgreSQL-safe.
++    pub.extracted_text = (
++        strip_control_characters(extraction.extracted_text)
++        if extraction.extracted_text
++        else extraction.extracted_text
++    )
+     if extraction.language:
+         pub.language = extraction.language
+     pub.processing_status = ProcessingStatus.EXTRACTED.value

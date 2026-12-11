@@ -1,0 +1,3 @@
+{"bytes": 26250, "concurrency": 8, "errors": 0, "p50_ms": 27.31, "p95_ms": 50.57, "p99_ms": 143.38, "requests": 300, "statuses": {"200": 300}, "throughput_rps": 254.12, "workload": "health"}
+{"bytes": 8371080, "concurrency": 8, "errors": 0, "p50_ms": 142.72, "p95_ms": 296.23, "p99_ms": 384.12, "requests": 180, "statuses": {"200": 180}, "throughput_rps": 47.55, "workload": "investor"}
+{"bytes": 1134540, "concurrency": 8, "errors": 0, "p50_ms": 66.58, "p95_ms": 119.25, "p99_ms": 480.6, "requests": 180, "statuses": {"200": 180}, "throughput_rps": 92.29, "workload": "admin"}

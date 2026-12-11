@@ -1,0 +1,58 @@
+{
+ "from": "0081",
+ "to": "0087",
+ "tables_0081": 123,
+ "tables_head": 129,
+ "seeded_rows": 366,
+ "seeded_tables": 122,
+ "not_seedable": {},
+ "new_tables": [
+  "analysis_strategies",
+  "analysis_strategy_runs",
+  "analysis_strategy_versions",
+  "collector_financial_reviews",
+  "data_integrations",
+  "data_sync_runs"
+ ],
+ "new_columns": {
+  "chart_drawings": [
+   "anchors",
+   "line_style"
+  ],
+  "documents": [
+   "content_type",
+   "extraction_error",
+   "final_url",
+   "http_status",
+   "processing_state",
+   "verification_state"
+  ],
+  "index_values": [
+   "source_sha256"
+  ],
+  "scraped_pages": [
+   "extraction_error",
+   "final_url",
+   "processing_state",
+   "verification_state"
+  ],
+  "subscription_status_history": [
+   "action",
+   "new_values",
+   "previous_values"
+  ],
+  "subscriptions": [
+   "full_access",
+   "module_permissions"
+  ]
+ },
+ "key_tables": {
+  "users": 3,
+  "subscriptions": 3,
+  "subscription_plans": 3,
+  "encrypted_secrets": 3
+ },
+ "problems": [],
+ "downgrade_to_0081_identical": true,
+ "reupgrade": "ok"
+}

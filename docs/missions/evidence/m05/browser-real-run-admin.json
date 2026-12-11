@@ -1,0 +1,98 @@
+[
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/overview",
+  "h1": "Vue générale",
+  "ms": 1003,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/clients",
+  "h1": "Clients",
+  "ms": 920,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/access-requests",
+  "h1": "Clients",
+  "ms": 659,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/subscriptions",
+  "h1": "Offres",
+  "ms": 895,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/support",
+  "h1": "Support",
+  "ms": 913,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/monitoring",
+  "h1": "Supervision",
+  "ms": 911,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/security",
+  "h1": "Sécurité",
+  "ms": 942,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/integrations",
+  "h1": "Intégrations",
+  "ms": 1025,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/site",
+  "h1": "Site web",
+  "ms": 929,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 1440,
+  "path": "/admin/settings",
+  "h1": "Paramètres",
+  "ms": 931,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 390,
+  "path": "/admin/overview",
+  "h1": "Vue générale",
+  "ms": 975,
+  "problems": []
+ },
+ {
+  "who": "m05-admin",
+  "vw": 390,
+  "path": "/admin/monitoring",
+  "h1": "Supervision",
+  "ms": 892,
+  "problems": []
+ }
+]
